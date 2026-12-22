@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { malachiteMaps } from './malachite';
 import {
   BEAD_RADIUS,
   SLOTS,
@@ -141,6 +142,43 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const pointers = useRef(new Map<number, { x: number; y: number }>());
 
   const glow = useMemo(glowTexture, []);
+  const { map: stoneMap, roughnessMap: stoneRoughness } = useMemo(() => malachiteMaps(3, 256), []);
+  const stoneMaterial = useMemo(() => {
+    const material = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: stoneMap,
+      roughnessMap: stoneRoughness,
+      roughness: 1,
+      metalness: 0.34,
+      envMapIntensity: 1.25,
+    });
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = `attribute vec2 aUvOffset;\n${shader.vertexShader}`;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+#ifdef USE_MAP
+  vMapUv += aUvOffset;
+#endif
+#ifdef USE_ROUGHNESSMAP
+  vRoughnessMapUv += aUvOffset;
+#endif`,
+      );
+    };
+    return material;
+  }, [stoneMap, stoneRoughness]);
+
+  // every bead samples a different patch of the stone, so no two look alike
+  useEffect(() => {
+    const mesh = beadsRef.current;
+    if (!mesh) return;
+    const offsets = new Float32Array(beadSlots.length * 2);
+    beadSlots.forEach((_slot, k) => {
+      offsets[k * 2] = Math.random();
+      offsets[k * 2 + 1] = Math.random();
+    });
+    mesh.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(offsets, 2));
+  }, []);
 
   // the string is one tube whose vertices are re-warped while a bead is pulled,
   // so it visibly bends toward the bead and springs back with it
@@ -181,10 +219,12 @@ function Scene({ count, reduced, onAdvance }: Props) {
   useEffect(() => {
     const mesh = beadsRef.current;
     if (!mesh) return;
-    const gold = new THREE.Color('#c8a44a');
+    const gold = new THREE.Color('#d8b45c');
     beadSlots.forEach((slot, k) => {
-      const c = slot.color.clone();
-      if (slot.index === activeRef.current) c.lerp(gold, 0.4);
+      // the stone texture carries the colour; per-bead tint only nudges brightness
+      const v = 0.82 + ((slot.index * 7) % 5) * 0.055;
+      const c = new THREE.Color(v * 0.97, v, v * 0.95);
+      if (slot.index === activeRef.current) c.lerp(gold, 0.45);
       mesh.setColorAt(k, c);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -527,13 +567,8 @@ function Scene({ count, reduced, onAdvance }: Props) {
       </mesh>
 
       <instancedMesh ref={beadsRef} args={[undefined as never, undefined as never, beadSlots.length]} frustumCulled={false}>
-        <sphereGeometry args={[BEAD_RADIUS, 22, 16]} />
-        <meshStandardMaterial
-          color="#ffffff"
-          roughness={0.13}
-          metalness={0.42}
-          envMapIntensity={1.25}
-        />
+        <sphereGeometry args={[BEAD_RADIUS, 26, 20]} />
+        <primitive object={stoneMaterial} attach="material" />
       </instancedMesh>
 
       <instancedMesh ref={sepsRef} args={[undefined as never, undefined as never, sepSlots.length]} frustumCulled={false}>
