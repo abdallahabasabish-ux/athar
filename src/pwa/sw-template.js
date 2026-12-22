@@ -1,7 +1,7 @@
 /* Hand-written service worker: precache the whole build, then serve from cache. */
 const PRECACHE = __PRECACHE_MANIFEST__;
 const VERSION = '__BUILD_VERSION__';
-const BASE = '/athar/';
+const BASE = '__BASE__';
 const CACHE = `tasbeeh-${VERSION}`;
 
 self.addEventListener('install', (event) => {

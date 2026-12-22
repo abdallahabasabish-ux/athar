@@ -4,8 +4,8 @@
   "description": "أثر — تسبيح رقمي بهوية ذهبية: كرة ثلاثية الأبعاد تنط مع كل ذكر، عدّاد دقيق، خمسة أذكار، إحصائيات محلية، ويعمل بدون إنترنت.",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "/athar/",
-  "scope": "/athar/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -20,19 +20,19 @@
   ],
   "icons": [
     {
-      "src": "/athar/icons/icon-192.png",
+      "src": "icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/athar/icons/icon-512.png",
+      "src": "icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/athar/icons/icon-maskable-512.png",
+      "src": "icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
