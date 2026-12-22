@@ -287,6 +287,35 @@
 [data-theme='light'] .stage-glow {
   background: radial-gradient(circle at 50% 45%, rgba(212, 175, 55, 0.34), transparent 62%);
 }
+
+.bead-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.bead-stage canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+  cursor: grab;
+}
+.bead-stage canvas:active {
+  cursor: grabbing;
+}
+.bead-fallback {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 32%, rgba(19, 118, 79, 0.55), rgba(6, 40, 28, 0.9) 62%, rgba(3, 20, 14, 0.95));
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5);
+  animation: bead-breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes bead-breathe {
+  from { opacity: 0.55; transform: scale(0.96); }
+  to { opacity: 0.95; transform: scale(1); }
+}
+
 .stage-canvas {
   position: absolute;
   inset: 0;
@@ -1601,4 +1630,38 @@
 .bead-rail span.active.silver {
   background: #dfe6ea;
   box-shadow: 0 0 8px rgba(223, 230, 234, 0.8);
+}
+
+/* desktop: keep the necklace and the controls inside the first screen */
+@media (min-width: 900px) {
+  .hero {
+    min-height: 0 !important;
+    justify-content: flex-start !important;
+    gap: 10px;
+  }
+  .stage {
+    width: clamp(200px, 16.5vw, 268px) !important;
+    margin-top: 2px;
+  }
+  .counter {
+    font-size: clamp(38px, 2.8vw, 48px) !important;
+    line-height: 1;
+  }
+  .hint,
+  .counter-meta {
+    font-size: 12px;
+  }
+  .targets,
+  .quick-actions {
+    margin-top: 6px;
+  }
+  .counter-block {
+    margin-top: 2px;
+  }
+  .today-row {
+    margin-top: 6px;
+  }
+  .home {
+    align-items: start;
+  }
 }
