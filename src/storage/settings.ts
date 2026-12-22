@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vibration: true,
   voiceSetId: DEFAULT_VOICE_SET,
   theme: 'dark',
-  ambientEnabled: false,
+  ambientEnabled: true,
   ambientVolume: 0.3,
   ambientTrackId: DEFAULT_AMBIENT_TRACK,
   speedRamp: true,
