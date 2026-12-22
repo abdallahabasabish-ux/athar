@@ -29,7 +29,7 @@ export default function Layout({
 
       <header className="header">
         <button className="brand" onClick={() => go('home')} aria-label="أثر — الرئيسية">
-          <img className="brand-mark" src="/icons/icon-192.png" alt="" />
+          <img className="brand-mark" src={import.meta.env.BASE_URL + "icons/icon-192.png"} alt="" />
           <span>
             <span className="brand-name">أثر</span>
             <span className="brand-sub" style={{ display: 'block' }}>

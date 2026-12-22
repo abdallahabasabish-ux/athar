@@ -25,7 +25,7 @@
   position: fixed;
   inset: 0;
   z-index: -1;
-  background-image: url('/pattern.svg');
+  background-image: url('/athar/pattern.svg');
   background-size: 160px 160px;
   opacity: 0.06;
   pointer-events: none;
