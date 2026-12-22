@@ -21,6 +21,8 @@ function serviceWorkerPlugin(): Plugin {
           else {
             const rel = '/athar/' + relative(dist, path).split(sep).join('/');
             if (rel === '/sw.js' || rel.endsWith('.map')) continue;
+            // the adhkar recitations are long: fetched on demand, never precached
+            if (rel.includes('/audio/adhkar/')) continue;
             files.push(rel);
           }
         }
