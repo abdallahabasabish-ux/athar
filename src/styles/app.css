@@ -39,11 +39,14 @@
   position: sticky;
   top: 0;
   z-index: 30;
-  height: var(--header-h);
+  height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 0 clamp(14px, 4vw, 28px);
+  /* iOS draws the web app under the status bar (black-translucent + viewport-fit=cover):
+     pad the header by the notch inset so the time and battery stay visible and nothing
+     of the app sits under them */
+  padding: env(safe-area-inset-top, 0px) clamp(14px, 4vw, 28px) 0;
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   backdrop-filter: blur(18px) saturate(1.1);
   border-bottom: 1px solid var(--line);
@@ -113,6 +116,9 @@
 
 .main {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
@@ -218,11 +224,15 @@
 
 /* ---------- home ---------- */
 .home {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 26px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 @media (min-width: 980px) {
   .home {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
     align-items: start;
     gap: 40px;
@@ -232,8 +242,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
   padding-top: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .dhikr-pill {
   display: inline-flex;
@@ -266,9 +279,14 @@
 
 .stage {
   position: relative;
-  width: clamp(250px, 74vw, 380px);
+  /* the square stage absorbs whatever height is left after the pill, counter and chips,
+     so the whole home screen fits a small phone and a large one without scrolling */
+  flex: 1 1 0;
+  width: auto;
+  min-height: 96px;
+  max-height: min(74vw, 380px);
   aspect-ratio: 1;
-  margin: clamp(10px, 3vw, 22px) auto 0;
+  margin: clamp(8px, 2vw, 18px) auto 0;
   display: grid;
   place-items: center;
 }
@@ -1471,4 +1489,251 @@
 }
 [data-theme='light'] .stage-glow {
   background: radial-gradient(circle at 50% 45%, rgba(212, 175, 55, 0.22), transparent 62%);
+}
+
+
+/* ---------- short screens: tighten the rhythm before anything can clip ---------- */
+@media (max-height: 740px) and (orientation: portrait) {
+  .counter {
+    font-size: clamp(40px, 11vw, 64px);
+  }
+  .dhikr-text {
+    font-size: clamp(19px, 4.6vw, 26px);
+  }
+  .hint {
+    font-size: 11.5px;
+  }
+  .quick-actions,
+  .targets,
+  .today-row {
+    margin-top: 6px;
+  }
+  .counter-block {
+    margin-top: 4px;
+  }
+}
+
+/* ---------- landscape phones: stage beside the controls, still one screen ---------- */
+@media (orientation: landscape) and (max-height: 560px) {
+  :root {
+    --header-h: 52px;
+    --tabbar-h: 56px;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+  .brand-name {
+    font-size: 19px;
+  }
+  .brand-sub {
+    font-size: 10px;
+    margin-top: 0;
+  }
+  .dhikr-pill {
+    padding: 4px 14px;
+  }
+  .dhikr-text {
+    font-size: clamp(16px, 2.4vw, 21px);
+    line-height: 1.6;
+  }
+  .counter {
+    font-size: clamp(28px, 4.6vw, 40px);
+  }
+  .counter-meta {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .hint {
+    font-size: 11px;
+  }
+  .icon-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .chip {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .tab-label {
+    font-size: 10px;
+  }
+  .main {
+    padding-top: 4px;
+    padding-bottom: calc(var(--tabbar-h) + 6px);
+  }
+  .home {
+    gap: 0;
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto;
+    align-items: center;
+    justify-items: center;
+    align-content: center;
+    justify-content: center;
+    column-gap: clamp(14px, 4vw, 40px);
+    row-gap: 4px;
+    padding-top: 0;
+  }
+  .dhikr-pill {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .stage {
+    grid-column: 1;
+    grid-row: 1 / span 5;
+    flex: none;
+    height: calc(100dvh - 118px);
+    max-height: none;
+    width: auto;
+    margin: 0;
+  }
+  .counter-block {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 2px;
+  }
+  .quick-actions {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 4px;
+  }
+  .targets {
+    grid-column: 2;
+    grid-row: 4;
+    margin-top: 4px;
+  }
+  .today-row {
+    grid-column: 2;
+    grid-row: 5;
+    margin-top: 2px;
+  }
+}
+
+
+/* ---------- morning & evening adhkar (inside الأذكار) ---------- */
+.adk-section {
+  margin-bottom: 22px;
+}
+.adk-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.adk-title {
+  font-family: 'Amiri', serif;
+  font-size: clamp(19px, 4.4vw, 24px);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.adk-sub {
+  color: var(--text-faint);
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+.adk-list {
+  display: grid;
+  gap: 10px;
+}
+.adk-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  transition: border-color 0.25s var(--ease), background 0.25s var(--ease);
+}
+.adk-row.is-active {
+  border-color: var(--line-strong);
+  background: rgba(212, 175, 55, 0.07);
+}
+.adk-play {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--gold-soft);
+  border: 1px solid var(--line-strong);
+  background: rgba(212, 175, 55, 0.09);
+  transition: background 0.2s var(--ease), transform 0.2s var(--ease);
+}
+.adk-play:hover {
+  background: rgba(212, 175, 55, 0.16);
+}
+.adk-play:active {
+  transform: scale(0.95);
+}
+.adk-meta {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+.adk-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  color: var(--text);
+}
+.adk-reciter {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.adk-bar {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(212, 175, 55, 0.2);
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.adk-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gold-soft);
+  box-shadow: 0 0 10px rgba(212, 175, 55, 0.6);
+}
+.adk-bar::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--gold-soft);
+}
+.adk-bar:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.adk-time {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  /* "0:02 / 19:09" must read left to right even inside the RTL layout */
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.adk-error {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--gold-soft);
+}
+.dhikr-list-title {
+  font-size: 13px;
+  color: var(--text-faint);
+  margin-bottom: 10px;
 }
