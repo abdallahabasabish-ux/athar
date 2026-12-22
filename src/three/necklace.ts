@@ -14,8 +14,8 @@ function loopPoints(): THREE.Vector3[] {
     const t = (i / N) * Math.PI * 2;
     points.push(
       new THREE.Vector3(
-        1.52 * Math.cos(t),
-        1.80 * Math.sin(t),
+        1.70 * Math.cos(t),
+        1.64 * Math.sin(t),
         0.40 * Math.sin(2 * t + 0.7),
       ),
     );

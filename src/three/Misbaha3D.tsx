@@ -139,7 +139,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const lastInput = useRef(0);
   const swipe = useRef(0);
 
-  const rig = useRef({ theta: 0.14, phi: 0.17, radius: 6.55, tTheta: 0.14, tPhi: 0.17, tRadius: 6.55 });
+  const rig = useRef({ theta: 0.14, phi: 0.15, radius: 6.38, tTheta: 0.14, tPhi: 0.15, tRadius: 6.38 });
   const rotate = useRef<{ id: number; x: number; y: number } | null>(null);
   const pinch = useRef<{ ids: number[]; start: number; radius: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -268,7 +268,11 @@ function Scene({ count, reduced, onAdvance }: Props) {
       if (rect.width === 0 || rect.height === 0) return null;
       ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      return raycaster.ray.intersectPlane(plane, hitPoint) ? hitPoint : null;
+      if (!raycaster.ray.intersectPlane(plane, hitPoint)) return null;
+      // the necklace lives inside a moved and tilted group: test in its local space
+      const group = groupRef.current;
+      if (group) group.worldToLocal(hitPoint);
+      return hitPoint;
     };
 
     const onDown = (event: PointerEvent) => {
@@ -330,11 +334,25 @@ function Scene({ count, reduced, onAdvance }: Props) {
 
       const current = drag.current;
       if (current && event.pointerId === current.pointerId) {
+        // a clearly vertical swipe belongs to the page, not to the string
+        const dx = event.clientX - current.startX;
+        const dy = event.clientY - current.startY;
+        if (event.pointerType !== 'mouse' && Math.abs(current.travel) < SPACING * 2 && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+          pressTarget.current[current.bead] = 0;
+          drag.current = null;
+          return;
+        }
         const world = toWorld(event.clientX, event.clientY);
         if (!world) return;
         const near = nearestU(world.x, world.y);
+        if (near.dist > 0.5) {
+          // the finger left the string: this is not a bead being pulled
+          current.lastU = near.u;
+          return;
+        }
         const delta = wrapDelta(near.u - current.lastU);
         current.lastU = near.u;
+        if (Math.abs(delta) > SPACING * 3) return; // a jump, not a pull
         current.travel += delta;
 
         if (Math.abs(current.travel) > SPACING * 0.28) current.moved = true;
@@ -411,9 +429,15 @@ function Scene({ count, reduced, onAdvance }: Props) {
     const el = gl.domElement;
     (window as unknown as { __atharProject?: (u: number) => { x: number; y: number } }).__atharProject = (u: number) => {
       const rect = el.getBoundingClientRect();
-      const p = curve.getPointAt(u).clone().project(camera);
+      const local = curve.getPointAt(u).clone();
+      const group = groupRef.current;
+      const p = (group ? group.localToWorld(local) : local).project(camera);
       return { x: rect.left + (p.x * 0.5 + 0.5) * rect.width, y: rect.top + (-p.y * 0.5 + 0.5) * rect.height };
     };
+    (window as unknown as { __atharDrag?: () => unknown }).__atharDrag = () =>
+      drag.current
+        ? { travel: drag.current.travel, counted: drag.current.counted, bead: drag.current.bead }
+        : null;
   }, [camera, gl]);
 
   useEffect(() => {
@@ -666,7 +690,7 @@ export default function Misbaha3D({ count, reduced, onAdvance }: Props) {
       dpr={[1, 2]}
       gl={{ antialias: false, alpha: true, powerPreference: 'high-performance' }}
       camera={{ fov: 38, position: [0, 0.4, 7.5], near: 0.1, far: 40 }}
-      style={{ touchAction: 'none' }}
+      style={{ touchAction: 'pan-y' }}
       onCreated={({ gl }) => {
         gl.setClearColor(0x000000, 0);
         if (typeof window !== 'undefined' && window.location.search.includes('debug')) {
