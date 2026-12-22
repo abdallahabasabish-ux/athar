@@ -14,10 +14,12 @@ interface IconProps {
     | 'close'
     | 'sparkle'
     | 'play'
+    | 'pause'
     | 'moon'
     | 'sun'
     | 'monitor'
-    | 'offline';
+    | 'offline'
+    | 'cloud';
   size?: number;
   className?: string;
 }
@@ -72,6 +74,12 @@ const paths: Record<IconProps['name'], React.ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
   sparkle: <path d="M12 2.5 14.2 9l6.3 2.2-6.3 2.2L12 20l-2.2-6.6L3.5 11.2 9.8 9z" />,
   play: <path d="M8 5.5v13l11-6.5z" />,
+  pause: (
+    <>
+      <rect x="7.5" y="5.5" width="3.4" height="13" rx="1.1" />
+      <rect x="13.1" y="5.5" width="3.4" height="13" rx="1.1" />
+    </>
+  ),
   moon: <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />,
   sun: (
     <>
@@ -86,6 +94,12 @@ const paths: Record<IconProps['name'], React.ReactNode> = {
     </>
   ),
   offline: <path d="M5 12.5a10 10 0 0 1 14 0M8 16a6 6 0 0 1 8 0M12 19.5h.01" />,
+  cloud: (
+    <>
+      <path d="M7 16.5a3.9 3.9 0 0 1 .5-7.8 5.4 5.4 0 0 1 10.3 1.3A3.2 3.2 0 0 1 17 16.5z" />
+      <path d="M9 19.5 8.3 21M12.5 19.5 11.8 21M16 19.5 15.3 21" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 20, className }: IconProps) {
