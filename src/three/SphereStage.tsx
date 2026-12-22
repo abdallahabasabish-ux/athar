@@ -6,6 +6,7 @@ interface Props {
   tapSignal: number;
   milestone: number;
   reduced: boolean;
+  pull: number;
 }
 
 function hasWebGL(): boolean {
@@ -21,7 +22,7 @@ function hasWebGL(): boolean {
   }
 }
 
-export default function SphereStage({ tapSignal, milestone, reduced }: Props) {
+export default function SphereStage({ tapSignal, milestone, reduced, pull }: Props) {
   const supported = useMemo(hasWebGL, []);
 
   if (!supported) {
@@ -29,7 +30,7 @@ export default function SphereStage({ tapSignal, milestone, reduced }: Props) {
       <div
         className="stage-fallback"
         key={tapSignal}
-        style={{ animation: 'none', transform: 'translateY(0)' }}
+        style={{ animation: 'none', transform: `translateY(${-pull * 90}px)` }}
         aria-hidden="true"
       />
     );
@@ -48,7 +49,7 @@ export default function SphereStage({ tapSignal, milestone, reduced }: Props) {
         }}
       >
         <Suspense fallback={null}>
-          <Scene tapSignal={tapSignal} milestone={milestone} reduced={reduced} />
+          <Scene tapSignal={tapSignal} milestone={milestone} reduced={reduced} pull={pull} />
         </Suspense>
       </Canvas>
     </div>

@@ -9,6 +9,7 @@ interface SceneProps {
   tapSignal: number;
   milestone: number;
   reduced: boolean;
+  pull: number;
 }
 
 const SPARK_COUNT = 90;
@@ -112,12 +113,13 @@ function MilestoneBurst({ trigger, reduced }: { trigger: number; reduced: boolea
   );
 }
 
-function GoldSphere({ tapSignal, milestone, reduced }: SceneProps) {
+function GoldSphere({ tapSignal, milestone, reduced, pull }: SceneProps) {
   const mesh = useRef<THREE.Mesh>(null);
   const material = useRef<THREE.MeshPhysicalMaterial>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const shadowMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const physics = useRef(new BouncePhysics());
+  const pullLift = useRef(0);
   const mounted = useRef(false);
 
   const pattern = useMemo(() => makePatternTexture(), []);
@@ -137,7 +139,9 @@ function GoldSphere({ tapSignal, milestone, reduced }: SceneProps) {
     body.update(dt);
     const time = state.clock.elapsedTime;
     const bob = reduced ? 0 : Math.sin(time * 0.9) * 0.012;
-    const height = body.y + bob;
+    // the finger's pull is smoothed so the ball follows without jitter
+    pullLift.current += (pull * 1.3 - pullLift.current) * Math.min(1, dt * 18);
+    const height = body.y + bob + pullLift.current;
 
     if (mesh.current) {
       mesh.current.position.y = height;
@@ -197,7 +201,7 @@ function GoldSphere({ tapSignal, milestone, reduced }: SceneProps) {
   );
 }
 
-export default function Scene({ tapSignal, milestone, reduced }: SceneProps) {
+export default function Scene({ tapSignal, milestone, reduced, pull }: SceneProps) {
   return (
     <>
       <CameraRig />
@@ -211,7 +215,7 @@ export default function Scene({ tapSignal, milestone, reduced }: SceneProps) {
       <pointLight position={[0, -3.2, 2.4]} intensity={6} color="#8a6a2a" distance={12} decay={2} />
       <ambientLight intensity={0.22} />
 
-      <GoldSphere tapSignal={tapSignal} milestone={milestone} reduced={reduced} />
+      <GoldSphere tapSignal={tapSignal} milestone={milestone} reduced={reduced} pull={pull} />
     </>
   );
 }
