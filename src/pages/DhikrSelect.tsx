@@ -1,5 +1,6 @@
 import { useTasbeeh } from '../counter/SessionProvider';
 import { DHIKR } from '../data/dhikr';
+import AdhkarSection from '../ui/AdhkarSection';
 import Icon from '../ui/Icon';
 import type { Route } from '../ui/hooks';
 
@@ -14,6 +15,10 @@ export default function DhikrSelect({ go }: { go: (route: Route) => void }) {
           <p className="page-sub">خمسة أذكار، ولكل ذكر عدّاده الخاص — التبديل لا يمسح عدّ الذكر الآخر.</p>
         </div>
       </div>
+
+      <AdhkarSection />
+
+      <h2 className="dhikr-list-title">أذكار العدّاد</h2>
 
       <div className="dhikr-list">
         {DHIKR.map((dhikr) => {

@@ -87,8 +87,7 @@ export default function Settings() {
               </option>
             ))}
           </select>
-          <div className="row-control" style={{ justifyContent: 'space-between' }}>
-            <span className="licence">الترخيص: {voice.licence}</span>
+          <div className="row-control" style={{ justifyContent: 'flex-end' }}>
             <button className="icon-btn" onClick={replay}>
               <Icon name="play" size={15} /> سماع {dhikr.text}
             </button>
@@ -127,15 +126,12 @@ export default function Settings() {
       </section>
 
       <section className="section">
-        <div className="section-title">الخلفية</div>
-        <Row
-          label="خلفية هادئة"
-          description={ambient.kind === 'generated' ? 'بِد هادئ بدون إيقاع — يُخفَض تلقائيًا تحت صوت الذكر' : 'مقطع نشيد'}
-        >
+        <div className="section-title">أصوات الخلفية</div>
+        <Row label="صوت الخلفية" description="يستمر تحت صوت الذكر، مخفوضًا حتى تبقى الكلمات واضحة">
           <Switch
             checked={settings.ambientEnabled}
             onChange={(value) => update({ ambientEnabled: value })}
-            label="خلفية هادئة"
+            label="صوت الخلفية"
           />
         </Row>
         <Row label="مستوى الخلفية" stacked>
@@ -146,7 +142,7 @@ export default function Settings() {
             disabled={!settings.ambientEnabled}
           />
         </Row>
-        <Row label="المقطع" description={ambient.note} stacked>
+        <Row label="الصوت" description={ambient.note} stacked>
           <select
             className="select"
             value={settings.ambientTrackId}
@@ -159,7 +155,6 @@ export default function Settings() {
               </option>
             ))}
           </select>
-          <div className="licence">المصدر: {ambient.source} · الترخيص: {ambient.licence}</div>
           {!audio.ambientAvailable ? (
             <div className="note" style={{ padding: 0, borderTop: 'none' }}>
               <b>تنبيه:</b> مفيش مقطع خلفية متاح حاليًا، فالمفتاح متوقف فعليًا.
@@ -230,13 +225,7 @@ export default function Settings() {
       </section>
 
       <div className="credit">
-        <b>أثر</b> · الإصدار 1.0.0
-        <br />
         تصميم وتطوير <b>عبدالله عباس</b>
-        <br />
-        الأصوات: {VOICE_SETS[0].source} — {VOICE_SETS[0].licence}
-        <br />
-        الخلفية: {AMBIENT_TRACKS[0].source}
       </div>
 
       {confirmReset ? (

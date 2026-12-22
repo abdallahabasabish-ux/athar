@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { audioEngine } from '../audio/engine';
 import { useTasbeeh } from '../counter/SessionProvider';
 import { DHIKR, TARGET_PRESETS, dhikrById } from '../data/dhikr';
@@ -66,6 +73,39 @@ export default function Home({ go }: { go: (route: Route) => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Pull the ball up: it follows the finger, and one completed pull counts once.
+  // A pull never counts twice (the click that follows a drag is ignored), and a plain
+  // tap or keyboard press still counts exactly once.
+  const PULL_RANGE = 120; // finger travel that reads as a full pull
+  const PULL_COUNT_AT = 44; // travel needed for the pull to count
+  const [pull, setPull] = useState(0);
+  const drag = useRef({ active: false, startY: 0, lift: 0, moved: false });
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    drag.current = { active: true, startY: event.clientY, lift: 0, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const state = drag.current;
+    if (!state.active) return;
+    const lift = Math.max(0, Math.min(PULL_RANGE, state.startY - event.clientY));
+    state.lift = lift;
+    if (lift > 6) state.moved = true;
+    setPull(lift / PULL_RANGE);
+  };
+  const handlePointerUp = () => {
+    const state = drag.current;
+    if (!state.active) return;
+    state.active = false;
+    if (state.moved && state.lift >= PULL_COUNT_AT) tap();
+    setPull(0);
+  };
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    // pointer gestures are already handled on release; keyboard activation has detail 0
+    if (event.detail !== 0 && drag.current.moved) return;
+    tap();
+  };
+
   const applyCustom = () => {
     const value = Number(customValue);
     if (Number.isFinite(value) && value > 0) {
@@ -86,11 +126,15 @@ export default function Home({ go }: { go: (route: Route) => void }) {
         <div className="stage">
           <div className="stage-glow" />
           <ProgressRing progress={progress} />
-          <SphereStage tapSignal={count} milestone={milestone} reduced={reduced} />
+          <SphereStage tapSignal={count} milestone={milestone} reduced={reduced} pull={pull} />
           <button
             className="tap-target"
-            onClick={tap}
-            aria-label={`تسبيح ${dhikr.latin} — اضغط أو اضغط مفتاح المسافة`}
+            onClick={handleClick}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            aria-label={`تسبيح ${dhikr.latin} — اضغط، أو اسحب الكرة لفوق، أو اضغط مفتاح المسافة`}
           />
           {count > 0 && !reduced ? <span className="pulse" key={count} /> : null}
         </div>
@@ -130,6 +174,15 @@ export default function Home({ go }: { go: (route: Route) => void }) {
           >
             <Icon name={settings.sound ? 'sound' : 'mute'} size={17} />
             {settings.sound ? 'الصوت' : 'صامت'}
+          </button>
+          <button
+            className={`icon-btn ${settings.ambientEnabled ? 'gold' : ''}`}
+            onClick={() => update({ ambientEnabled: !settings.ambientEnabled })}
+            aria-pressed={settings.ambientEnabled}
+            aria-label={settings.ambientEnabled ? 'إيقاف صوت الخلفية' : 'تشغيل صوت الخلفية'}
+          >
+            <Icon name={settings.ambientEnabled ? 'cloud' : 'mute'} size={17} />
+            {settings.ambientEnabled ? 'الخلفية' : 'بلا خلفية'}
           </button>
         </div>
 
