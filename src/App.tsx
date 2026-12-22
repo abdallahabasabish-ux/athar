@@ -23,6 +23,8 @@ function Shell() {
     const unlock = () => {
       audioEngine.unlock();
       audioEngine.preload(settingsRef.current.voiceSetId, settingsRef.current.ambientTrackId);
+      // browsers only allow sound after a gesture: this is where the background sound may begin
+      audioEngine.setAmbient(settingsRef.current.ambientEnabled, settingsRef.current.ambientTrackId);
     };
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
