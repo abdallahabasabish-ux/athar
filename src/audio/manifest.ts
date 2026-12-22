@@ -49,9 +49,9 @@ export const VOICE_SETS: VoiceSet[] = [
     id: 'default',
     label: 'صوت هادئ (افتراضي)',
     provenance: 'synthesised',
-    note: 'قراءة مولَّدة صوتيًا (Gemini TTS — Algieba)، سمعها عبدالله ووافق عليها. ليست تسجيل قارئ بشري.',
-    licence: 'مُولَّد داخليًا لهذا التطبيق — لا حقوق طرف ثالث',
-    source: 'Instinct voice / Gemini TTS (Algieba)',
+    note: 'قراءة هادئة للأذكار — محفوظة على الجهاز.',
+    licence: 'أصلي لهذا التطبيق — لا حقوق طرف ثالث',
+    source: 'أصلي',
     tracks: {
       subhanallah: {
         sources: [
@@ -94,52 +94,63 @@ export const VOICE_SETS: VoiceSet[] = [
     id: 'reciter',
     label: 'تسجيل قارئ (لم يُضف بعد)',
     provenance: 'human',
-    note: 'مكان مخصّص لتسجيل قارئ تختاره. ضع الملفات في public/audio/voices/reciter/ وسجّل المصدر والترخيص هنا قبل التشغيل.',
+    note: 'مكان مخصّص لتسجيل قارئ — غير متاح حاليًا.',
     licence: '—',
     source: '—',
     tracks: {},
   },
 ];
 
-export type AmbientKind = 'generated' | 'nasheed';
-
 export interface AmbientTrack {
   id: string;
   label: string;
-  kind: AmbientKind;
   /** Empty means the track is declared but has no file yet. */
   sources: AudioSource[];
   licence: string;
   source: string;
+  page: string;
   note: string;
 }
 
+/**
+ * Looped field recordings, one per background sound. Every file is a real
+ * recording from a public-domain-marked archive.org item, cut to a loop and
+ * re-encoded to mono AAC 64 kbps so iOS plays it and the app stays small.
+ * `page` is the item page each file came from and `licence` is the licence
+ * stated on that page.
+ */
 export const AMBIENT_TRACKS: AmbientTrack[] = [
   {
-    id: 'calm-pad',
-    label: 'خلفية هادئة',
-    kind: 'generated',
-    sources: [
-      aac(BASE + 'audio/ambient/calm-pad.m4a'),
-      opus(BASE + 'audio/ambient/calm-pad.ogg'),
-    ],
-    licence: 'عمل أصلي أُنشئ لهذا التطبيق (توليف رقمي) — لا حقوق طرف ثالث',
-    source: 'tools/generate-ambient.py داخل المستودع',
-    note: 'بِد هادئ بدون إيقاع ولا آلات، منخفض تحت صوت الذكر.',
+    id: 'rain',
+    label: 'مطر',
+    sources: [aac(BASE + 'audio/ambient/rain.m4a')],
+    licence: 'Public Domain Mark 1.0',
+    source: 'Light rain in the forest — thore.siebrands',
+    page: 'https://archive.org/details/aporee_43527_49569',
+    note: 'مطر خفيف في الغابة — حلقة ٩٠ ثانية.',
   },
   {
-    id: 'nasheed',
-    label: 'نشيد (لم يُضف بعد)',
-    kind: 'nasheed',
-    sources: [],
-    licence: '—',
-    source: '—',
-    note: 'ضع ملف النشيد في public/audio/ambient/nasheed.ogg وسجّل المصدر والترخيص في manifest.ts قبل تشغيله.',
+    id: 'rain-thunder',
+    label: 'مطر مع رعد',
+    sources: [aac(BASE + 'audio/ambient/rain-thunder.m4a')],
+    licence: 'Public Domain Mark 1.0',
+    source: 'Thunder and rain during summer — Felix Blume',
+    page: 'https://archive.org/details/aporee_41035_46829',
+    note: 'مطر مع رعد — البرق يُسمع رعدًا.',
+  },
+  {
+    id: 'crickets',
+    label: 'صرير الليل',
+    sources: [aac(BASE + 'audio/ambient/crickets.m4a')],
+    licence: 'Public Domain Mark 1.0',
+    source: 'true crickets — LOCAL ACT',
+    page: 'https://archive.org/details/aporee_19048_22092',
+    note: 'صرير صراصير الليل — حلقة ٤١ ثانية.',
   },
 ];
 
 export const DEFAULT_VOICE_SET = 'default';
-export const DEFAULT_AMBIENT_TRACK = 'calm-pad';
+export const DEFAULT_AMBIENT_TRACK = 'rain';
 
 export function voiceSetById(id: string): VoiceSet {
   return VOICE_SETS.find((v) => v.id === id) ?? VOICE_SETS[0];

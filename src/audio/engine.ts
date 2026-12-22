@@ -15,12 +15,14 @@ const FADE_OUT = 1.2;
 const DUCK_LEVEL = 0.34;
 const DUCK_IN = 0.09;
 const DUCK_OUT = 0.55;
+/** how far the background sound sits under a recitation so the words stay clear */
+const RECITATION_LEVEL = 0.14;
 
 /**
  * Single Web Audio graph for the whole app.
  *
  * voice  -> voiceBus -> master -> compressor -> out
- * ambience -> ambientGain -> duck -> master
+ * ambience -> ambientFade -> ambientBus -> duck -> master
  *
  * A new tap always stops the previous phrase and restarts it at the current
  * rate, so phrases never queue or overlap.
@@ -34,8 +36,16 @@ class AudioEngine {
 
   private voiceSource: AudioBufferSourceNode | null = null;
   private voiceGain: GainNode | null = null;
-  private ambientSource: AudioBufferSourceNode | null = null;
-  private ambientGain: GainNode | null = null;
+  /**
+   * The background sound plays through an <audio> element rather than a decoded
+   * buffer, because iOS only honours the hardware silent switch for media
+   * elements: with the phone on silent the bed stays quiet instead of playing.
+   */
+  private ambientEl: HTMLAudioElement | null = null;
+  private ambientNode: MediaElementAudioSourceNode | null = null;
+  private ambientFade: GainNode | null = null;
+  private ambientId = '';
+  private recitationHeld = false;
 
   private buffers = new Map<string, AudioBuffer | null>();
   private canPlay = new Map<string, boolean>();
@@ -95,6 +105,7 @@ class AudioEngine {
       const voiceBus = ctx.createGain();
       const ambientBus = ctx.createGain();
       const duck = ctx.createGain();
+      const ambientFade = ctx.createGain();
 
       master.gain.value = this.muted ? 0 : 1;
       voiceBus.gain.value = this.voiceVolume;
@@ -102,6 +113,8 @@ class AudioEngine {
       duck.gain.value = 1;
 
       voiceBus.connect(master);
+      ambientFade.gain.value = 0.0001;
+      ambientFade.connect(ambientBus);
       ambientBus.connect(duck);
       duck.connect(master);
       master.connect(compressor);
@@ -111,9 +124,12 @@ class AudioEngine {
       this.master = master;
       this.voiceBus = voiceBus;
       this.ambientBus = ambientBus;
+      this.ambientFade = ambientFade;
       this.duck = duck;
       this.emit({ unlocked: true });
       void ctx.resume();
+      // first gesture: if the background sound is on, this is when it may start
+      if (this.ambientEnabled && this.ambientWanted) void this.startAmbient();
     } catch {
       this.emit({ unlocked: false, ambientAvailable: false });
     }
@@ -282,71 +298,112 @@ class AudioEngine {
     this.ambientEnabled = enabled;
     const track = ambientTrackById(trackId);
     this.ambientSources = track.sources;
+    this.ambientWanted = enabled;
     if (track.sources.length === 0) {
       this.emit({ ambientAvailable: false, ambientPlaying: false });
+      this.stopAmbient(0.4);
+      return;
+    }
+    this.emit({ ambientAvailable: true });
+    if (!enabled) {
       this.stopAmbient();
       return;
     }
-    this.ambientWanted = enabled;
-    if (enabled) void this.startAmbient();
-    else this.stopAmbient();
+    if (this.ambientId !== trackId) {
+      this.disposeAmbientElement();
+      this.ambientId = trackId;
+    }
+    void this.startAmbient();
+  }
+
+  private fadeAmbient(level: number, seconds: number): void {
+    if (!this.ambientFade || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const gain = this.ambientFade.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(Math.max(0.0001, gain.value), now);
+    gain.linearRampToValueAtTime(Math.max(0.0001, level), now + seconds);
+  }
+
+  private disposeAmbientElement(): void {
+    const el = this.ambientEl;
+    if (el) {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    }
+    if (this.ambientNode) {
+      try {
+        this.ambientNode.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.ambientEl = null;
+    this.ambientNode = null;
   }
 
   private async startAmbient(): Promise<void> {
-    if (this.ambientSources.length === 0 || !this.ambientEnabled) return;
+    if (!this.ambientEnabled || !this.ambientWanted || this.ambientSources.length === 0) return;
     this.unlock();
-    if (!this.ctx) return;
-    if (this.ambientSource) return;
-    const decoded = await this.buffer(this.ambientSources);
-    if (!decoded || !this.ctx || !this.ambientBus || !this.ambientWanted) {
-      this.emit({ ambientAvailable: false, ambientPlaying: false });
-      return;
+    const ctx = this.ctx;
+    if (!ctx || !this.ambientFade) return;
+
+    if (!this.ambientEl || !this.ambientNode) {
+      const source = this.ambientSources.find((item) => item.format === 'aac') ?? this.ambientSources[0];
+      const el = new Audio();
+      el.src = source.src;
+      el.loop = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.addEventListener('error', () => this.emit({ ambientAvailable: false, ambientPlaying: false }));
+      const node = ctx.createMediaElementSource(el);
+      node.connect(this.ambientFade);
+      this.ambientEl = el;
+      this.ambientNode = node;
     }
-    const now = this.ctx.currentTime;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(1, now + FADE_IN);
-    const source = this.ctx.createBufferSource();
-    source.buffer = decoded;
-    source.loop = true;
-    source.connect(gain);
-    gain.connect(this.ambientBus);
-    source.start(now);
-    this.ambientSource = source;
-    this.ambientGain = gain;
-    this.emit({ ambientAvailable: true, ambientPlaying: true });
+
+    this.fadeAmbient(this.recitationHeld ? RECITATION_LEVEL : 1, FADE_IN);
+    try {
+      await this.ambientEl.play();
+      this.emit({ ambientPlaying: true });
+    } catch {
+      // autoplay refused, or the device will not play media right now
+      this.emit({ ambientPlaying: false });
+    }
   }
 
   stopAmbient(fade = FADE_OUT): void {
-    const ctx = this.ctx;
-    const source = this.ambientSource;
-    const gain = this.ambientGain;
-    this.ambientSource = null;
-    this.ambientGain = null;
     this.emit({ ambientPlaying: false });
-    if (!ctx || !source) return;
-    const now = ctx.currentTime;
-    try {
-      if (gain) {
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + fade);
-      }
-      source.stop(now + fade + 0.02);
-    } catch {
-      /* already stopped */
-    }
+    this.fadeAmbient(0.0001, fade);
+    const el = this.ambientEl;
+    if (!el) return;
+    window.setTimeout(() => {
+      if (!this.ambientEnabled) el.pause();
+    }, fade * 1000 + 80);
+  }
+
+  /**
+   * A recitation started. The background sound keeps running underneath it,
+   * held well below the voice so the words stay clear, and comes back up when
+   * the recitation ends. It is never stopped for it.
+   */
+  holdForRecitation(): void {
+    this.recitationHeld = true;
+    if (this.ambientEnabled) this.fadeAmbient(RECITATION_LEVEL, 0.45);
+  }
+
+  releaseRecitation(): void {
+    this.recitationHeld = false;
+    if (this.ambientEnabled && this.ambientWanted) this.fadeAmbient(1, 1.4);
   }
 
   /** Tab hidden: keep the room quiet. */
   handleVisibility(hidden: boolean): void {
     if (hidden) {
-      if (this.ambientSource) {
-        this.stopAmbient(0.6);
-        this.ambientWanted = this.ambientEnabled;
-      }
+      if (this.ambientEl && !this.ambientEl.paused) this.stopAmbient(0.6);
       this.stopVoice(0.08);
-    } else if (this.ambientEnabled && this.ambientWanted && !this.ambientSource) {
+    } else if (this.ambientEnabled && this.ambientWanted && (!this.ambientEl || this.ambientEl.paused)) {
       void this.startAmbient();
     }
   }
