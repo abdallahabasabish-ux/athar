@@ -1,4 +1,3 @@
-const BASE = import.meta.env.BASE_URL;
 import type { DhikrId } from '../data/dhikr';
 
 /**
@@ -55,36 +54,36 @@ export const VOICE_SETS: VoiceSet[] = [
     tracks: {
       subhanallah: {
         sources: [
-          aac(BASE + 'audio/voices/default/subhanallah.m4a'),
-          opus(BASE + 'audio/voices/default/subhanallah.ogg'),
+          aac('/audio/voices/default/subhanallah.m4a'),
+          opus('/audio/voices/default/subhanallah.ogg'),
         ],
         seconds: 2.48,
       },
       alhamdulillah: {
         sources: [
-          aac(BASE + 'audio/voices/default/alhamdulillah.m4a'),
-          opus(BASE + 'audio/voices/default/alhamdulillah.ogg'),
+          aac('/audio/voices/default/alhamdulillah.m4a'),
+          opus('/audio/voices/default/alhamdulillah.ogg'),
         ],
         seconds: 2.34,
       },
       lailahaillallah: {
         sources: [
-          aac(BASE + 'audio/voices/default/lailahaillallah.m4a'),
-          opus(BASE + 'audio/voices/default/lailahaillallah.ogg'),
+          aac('/audio/voices/default/lailahaillallah.m4a'),
+          opus('/audio/voices/default/lailahaillallah.ogg'),
         ],
         seconds: 3.35,
       },
       allahuakbar: {
         sources: [
-          aac(BASE + 'audio/voices/default/allahuakbar.m4a'),
-          opus(BASE + 'audio/voices/default/allahuakbar.ogg'),
+          aac('/audio/voices/default/allahuakbar.m4a'),
+          opus('/audio/voices/default/allahuakbar.ogg'),
         ],
         seconds: 2.44,
       },
       astaghfirullah: {
         sources: [
-          aac(BASE + 'audio/voices/default/astaghfirullah.m4a'),
-          opus(BASE + 'audio/voices/default/astaghfirullah.ogg'),
+          aac('/audio/voices/default/astaghfirullah.m4a'),
+          opus('/audio/voices/default/astaghfirullah.ogg'),
         ],
         seconds: 2.25,
       },
@@ -120,8 +119,8 @@ export const AMBIENT_TRACKS: AmbientTrack[] = [
     label: 'خلفية هادئة',
     kind: 'generated',
     sources: [
-      aac(BASE + 'audio/ambient/calm-pad.m4a'),
-      opus(BASE + 'audio/ambient/calm-pad.ogg'),
+      aac('/audio/ambient/calm-pad.m4a'),
+      opus('/audio/ambient/calm-pad.ogg'),
     ],
     licence: 'عمل أصلي أُنشئ لهذا التطبيق (توليف رقمي) — لا حقوق طرف ثالث',
     source: 'tools/generate-ambient.py داخل المستودع',
