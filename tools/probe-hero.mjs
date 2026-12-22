@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const c = await b.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+await c.addInitScript(()=>{localStorage.setItem('tasbeeh.settings.v1',JSON.stringify({installDismissed:true,sound:false}));});
+const p = await c.newPage();
+await p.goto('http://localhost:4173/athar/?debug',{waitUntil:'networkidle'});
+await p.waitForSelector('.bead-stage canvas');
+await p.waitForTimeout(4500);
+console.log(JSON.stringify(await p.evaluate(()=>window.__atharHero())));
+await b.close();

@@ -41,12 +41,14 @@ async function shoot(name, width, height, mobile) {
     out.tapDelta = (await counter()) - before;
 
     // drag along the loop, should advance exactly two beads
-    const a = await page.evaluate(() => window.__atharProject(0.02));
+    const pitch = await page.evaluate(() => window.__atharClamp?.pxPerBead ?? 60);
+    const dragPx = pitch * 2;
+    const a = { x: box.x + box.width / 2, y: box.y + box.height * 0.5 };
     const before2 = await counter();
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     for (let i = 1; i <= 24; i += 1) {
-      await page.mouse.move(a.x - (60 * i) / 24, a.y);
+      await page.mouse.move(a.x - (dragPx * i) / 24, a.y);
       await page.waitForTimeout(16);
     }
     await page.mouse.up();

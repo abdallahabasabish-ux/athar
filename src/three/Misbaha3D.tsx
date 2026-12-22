@@ -100,6 +100,13 @@ function glowTexture(): THREE.Texture {
   return texture;
 }
 
+const HERO_R = 0.36;
+const DEBUG_CLAMP = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug');
+const HERO_Z = 1.2;
+const STRAND_N = 3;
+const STRAND_GAP = 0.25;
+const STRAND_COLORS = ['#1f6b47', '#1d3f7a', '#8a3b2a', '#a8791f', '#2b2b33', '#cbbf98', '#3f7d6b', '#6b2f4a', '#245f5a', '#7a5a1f'];
+
 interface DragState {
   pointerId: number;
   bead: number;
@@ -126,6 +133,20 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const pressTarget = useRef(new Float32Array(SLOTS));
   const pulse = useRef(new Float32Array(SLOTS));
 
+  const strandMats = useMemo(
+    () =>
+      STRAND_COLORS.map(
+        (c) =>
+          new THREE.MeshStandardMaterial({
+            color: new THREE.Color(c),
+            roughness: 0.36,
+            metalness: 0.16,
+            envMapIntensity: 1.05,
+          }),
+      ),
+    [],
+  );
+
   const drag = useRef<DragState | null>(null);
   const warp = useRef({ u: 0, slide: 0 });
   const advanceRef = useRef(onAdvance);
@@ -136,7 +157,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const lastInput = useRef(0);
   const swipe = useRef(0);
 
-  const rig = useRef({ theta: 0.14, phi: 0.15, radius: 3.45, tTheta: 0.1, tPhi: 0.1, tRadius: 3.45 });
+  const rig = useRef({ theta: 0, phi: 0.05, radius: 3.45, tTheta: 0, tPhi: 0.05, tRadius: 3.45 });
   const rotate = useRef<{ id: number; x: number; y: number } | null>(null);
   const pinch = useRef<{ ids: number[]; start: number; radius: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -172,6 +193,8 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const heroRef = useRef<THREE.Mesh>(null);
   const linkRef = useRef<THREE.Mesh>(null);
   const trailRef = useRef<THREE.Group>(null);
+  const strandBeads = useRef<THREE.Mesh[]>([]);
+  const strandPhys = useRef({ d: new Float32Array(STRAND_N * 2), v: new Float32Array(STRAND_N * 2) });
   const pxPerBead = useRef(60);
   const SHOW_STRAND = false; // the strand is off by request; the ghost trail carries the object
   const trailMat = useRef<THREE.MeshStandardMaterial[]>([]);
@@ -348,10 +371,10 @@ function Scene({ count, reduced, onAdvance }: Props) {
           return;
         }
         // one bead of on-screen spacing per neighbour, measured from the projected strand
-        current.travel = (dx / Math.max(16, pxPerBead.current)) * SPACING;
-        if (Math.abs(current.travel) > SPACING * 0.28) current.moved = true;
+        current.travel = (dx / Math.max(16, pxPerBead.current)) * STRAND_GAP;
+        if (Math.abs(current.travel) > STRAND_GAP * 0.28) current.moved = true;
 
-        const steps = Math.floor(Math.abs(current.travel) / SPACING + 0.12);
+        const steps = Math.floor(Math.abs(current.travel) / STRAND_GAP + 0.12);
         if (steps > current.counted) {
           const added = steps - current.counted;
           current.counted = steps;
@@ -428,6 +451,18 @@ function Scene({ count, reduced, onAdvance }: Props) {
       const p = (group ? group.localToWorld(local) : local).project(camera);
       return { x: rect.left + (p.x * 0.5 + 0.5) * rect.width, y: rect.top + (-p.y * 0.5 + 0.5) * rect.height };
     };
+    (window as unknown as { __atharHero?: () => unknown }).__atharHero = () => {
+      if (!heroRef.current) return null;
+      const rect = el.getBoundingClientRect();
+      const wp = new THREE.Vector3();
+      heroRef.current.getWorldPosition(wp);
+      const p = wp.clone().project(camera);
+      return {
+        world: { x: wp.x, y: wp.y, z: wp.z },
+        screen: { x: rect.left + (p.x * 0.5 + 0.5) * rect.width, y: rect.top + (-p.y * 0.5 + 0.5) * rect.height },
+        canvasCentreX: rect.left + rect.width / 2,
+      };
+    };
     (window as unknown as { __atharDrag?: () => unknown }).__atharDrag = () =>
       drag.current
         ? { travel: drag.current.travel, counted: drag.current.counted, bead: drag.current.bead }
@@ -492,7 +527,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
       cam.radius * Math.sin(cam.phi),
       cam.radius * Math.cos(cam.phi) * Math.cos(cam.theta),
     );
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(0, -0.14, 0);
 
     if (groupRef.current) {
       groupRef.current.rotation.z = reduced ? 0 : Math.sin(time * 0.7) * 0.012;
@@ -549,15 +584,74 @@ function Scene({ count, reduced, onAdvance }: Props) {
 
     // focus bead: follows the finger, springs back, and swaps stone as the count advances
     const motion = heroMotion.current;
-    const heroTarget = drag.current ? clamp(drag.current.travel / SPACING, -0.55, 0.55) : 0;
-    motion.v += ((heroTarget * 0.6 - motion.x) * 150 - motion.v * 17) * dt;
-    motion.x += motion.v * dt;
+
+    // clamp from the projected radius: the bead plus a margin must stay inside the stage
+    const projPx = (wx: number) => {
+      vec.set(wx, 0, HERO_Z).project(camera);
+      return (vec.x * sizePx.width) / 2;
+    };
+    const pxRadius = (Math.abs(projPx(HERO_R) - projPx(0)) || 1) * 1.55;
+    const halfW = Math.max(40, sizePx.width / 2 - 8);
+    const maxWorld = Math.max(0.04, ((halfW - pxRadius) / pxRadius) * HERO_R);
+    const heroLimit = maxWorld * 0.96;
+    if (DEBUG_CLAMP) {
+      (window as unknown as { __atharClamp?: unknown }).__atharClamp = {
+        pxRadius, halfW, maxWorld, heroLimit,
+        pxPerBead: pxPerBead.current,
+        mx: motion.x, mv: motion.v,
+        travel: drag.current ? drag.current.travel : 0,
+      };
+    }
+
+    // solve for the world x that projects to the middle of the stage, so the bead
+    // and the strand are centred whatever the rig is doing
+    const px0 = projPx(0);
+    const slope = projPx(1) - px0;
+    const centreWorldX = Math.abs(slope) > 1e-3 ? -px0 / slope : 0;
+
+    const heroTarget = drag.current ? clamp((drag.current.travel / STRAND_GAP) * 0.12, -heroLimit, heroLimit) : 0;
+    motion.v += ((heroTarget - motion.x) * 150 - motion.v * 17) * dt;
+    motion.x = clamp(motion.x + motion.v * dt, -heroLimit, heroLimit);
     if (heroRef.current) {
-      heroRef.current.position.x = motion.x;
+      heroRef.current.position.x = motion.x + centreWorldX;
       heroRef.current.rotation.z = -motion.x * 0.16;
       heroRef.current.rotation.y = motion.x * 0.1;
     }
-    if (heroHalo.current) heroHalo.current.position.x = motion.x;
+
+    // strand: 1D spring chain along the line, driven by the focused bead
+    {
+      const phys = strandPhys.current;
+      const total = STRAND_N * 2;
+      const sub = 3;
+      const h = dt / sub;
+      for (let step = 0; step < sub; step += 1) {
+        for (let i = 0; i < total; i += 1) {
+          const side = i < STRAND_N ? -1 : 1;
+          const k = i < STRAND_N ? STRAND_N - i : i - STRAND_N + 1;
+          const target = clamp(motion.x * Math.exp(-k * 0.4), -maxWorld * 0.85, maxWorld * 0.85);
+          const prev = i > 0 ? phys.d[i - 1] : phys.d[i];
+          const next = i < total - 1 ? phys.d[i + 1] : phys.d[i];
+          const tension = ((prev + next) * 0.5 - phys.d[i]) * 420;
+          const acc = (target - phys.d[i]) * 260 + tension - phys.v[i] * 26;
+          phys.v[i] += acc * h;
+          phys.d[i] = clamp(phys.d[i] + phys.v[i] * h, -maxWorld, maxWorld);
+          void side;
+          void k;
+        }
+      }
+      const beadsArr = strandBeads.current;
+      for (let i = 0; i < total; i += 1) {
+        const mesh = beadsArr[i];
+        if (!mesh) continue;
+        const side = i < STRAND_N ? -1 : 1;
+        const k = i < STRAND_N ? STRAND_N - i : i - STRAND_N + 1;
+        const rest = side * k * STRAND_GAP;
+        mesh.position.x = rest + phys.d[i] + centreWorldX;
+        mesh.position.y = -Math.abs(phys.d[i]) * 0.12;
+        mesh.rotation.z = -phys.v[i] * 0.05;
+      }
+    }
+    if (heroHalo.current) heroHalo.current.position.x = motion.x + centreWorldX;
 
     // the cord runs from the bead in your hand back into the strand
     if (linkRef.current && heroRef.current && groupRef.current) {
@@ -592,17 +686,24 @@ function Scene({ count, reduced, onAdvance }: Props) {
       }
     }
 
-    if (groupRef.current && beadSlots.length > 2) {
-      const g = groupRef.current;
-      const uA = (beadSlots[0].u + 0.5) % 1;
-      const uB = (beadSlots[1].u + 0.5) % 1;
-      const pa = g.localToWorld(curve.getPointAt(uA, vec).clone()).project(camera);
-      const pb = g.localToWorld(curve.getPointAt(uB, vec).clone()).project(camera);
-      const dxpx = ((pa.x - pb.x) * sizePx.width) / 2;
-      const dypx = ((pa.y - pb.y) * sizePx.height) / 2;
-      const dist = Math.hypot(dxpx, dypx);
-      if (Number.isFinite(dist) && dist > 2) {
-        pxPerBead.current += (Math.min(120, Math.max(26, dist)) - pxPerBead.current) * Math.min(1, dt * 4);
+    // drag sensitivity comes from the real projected pitch of two neighbouring
+    // strand beads, and is frozen while a drag is in flight so the count cannot
+    // accelerate as the chain compresses under the finger
+    {
+      const sb = strandBeads.current;
+      const a = sb[STRAND_N - 1];
+      const b = sb[STRAND_N];
+      if (!drag.current && a && b) {
+        a.getWorldPosition(vec).project(camera);
+        const ax = vec.x;
+        const ay = vec.y;
+        b.getWorldPosition(vec).project(camera);
+        const dxpx = ((ax - vec.x) * sizePx.width) / 2;
+        const dypx = ((ay - vec.y) * sizePx.height) / 2;
+        const dist = Math.hypot(dxpx, dypx);
+        if (Number.isFinite(dist) && dist > 2) {
+          pxPerBead.current += (Math.min(140, Math.max(18, dist)) - pxPerBead.current) * Math.min(1, dt * 4);
+        }
       }
     }
 
@@ -756,15 +857,34 @@ function Scene({ count, reduced, onAdvance }: Props) {
           blending={THREE.AdditiveBlending}
         />
       </sprite>
-      <mesh ref={heroRef} position={[0, 0, 1.2]}>
-        <sphereGeometry args={[0.42, 48, 36]} />
+      <group position={[0, 0, 0.55]}>
+        {Array.from({ length: STRAND_N * 2 }).map((_, i) => {
+          const side = i < STRAND_N ? -1 : 1;
+          const k = i < STRAND_N ? STRAND_N - i : i - STRAND_N + 1;
+          const r = 0.16 * (1 - k * 0.09);
+          return (
+            <mesh
+              key={`strand-${i}`}
+              ref={(m) => {
+                if (m) strandBeads.current[i] = m as THREE.Mesh;
+              }}
+              position={[side * k * STRAND_GAP, 0, 0]}
+            >
+              <sphereGeometry args={[r, 26, 20]} />
+              <primitive object={strandMats[i % strandMats.length]} attach="material" />
+            </mesh>
+          );
+        })}
+      </group>
+      <mesh ref={heroRef} position={[0, 0, HERO_Z]}>
+        <sphereGeometry args={[HERO_R, 48, 36]} />
         <primitive object={heroMaterial} attach="material" />
       </mesh>
       <mesh ref={linkRef} visible={SHOW_STRAND}>
         <cylinderGeometry args={[0.03, 0.03, 1, 8]} />
         <meshStandardMaterial color="#332b1e" roughness={0.8} metalness={0.05} />
       </mesh>
-      <group ref={trailRef}>
+      <group ref={trailRef} visible={false}>
         {Array.from({ length: 4 }).map((_, i) => (
           <mesh key={`trail-${i}`}>
             <sphereGeometry args={[1, 14, 10]} />
