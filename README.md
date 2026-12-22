@@ -1,27 +1,16 @@
-# أثر · Athar
+# أثر — Athar
 
-تطبيق ذكر عربي هادئ: مسبحة رقمية بكرة ذهبية ثلاثية الأبعاد تهتز مع كل تسبيحة، خمس أذكار مشكولة بالكامل، عدّاد دقيق، إحصائيات محفوظة على الجهاز، ويعمل بالكامل بدون إنترنت بعد أول زيارة.
-
-**Athar** (أثر) is a calm Arabic dhikr app: a premium digital tasbeeh built as an installable offline PWA. A realistic 3D gold sphere reacts to every dhikr, counting is exact and undoable, and progress is kept locally on the device.
-
-## المزايا · Features
-
-- كرة ذهبية ثلاثية الأبعاد بفيزياء ارتداد مكتوبة يدويًا (بدون محرك فيزياء)
-- خمسة أذكار بالتشكيل الكامل، مع عدّاد وهدف وتراجع وإعادة
-- إحصائيات محلية (يومي/أسبوعي/شهري) بدون أي حساب أو سيرفر
-- صوت اختياري: تلاوات + خلفية هادئة، كلها ملفات محلية
-- يعمل أوفلاين ويُثبَّت على الشاشة الرئيسية (PWA + Service Worker)
-- واجهة عربية RTL، خطوط Amiri و Tajawal مستضافة ذاتيًا، وضع ليلي
+«أثر» (Athar) — a premium Arabic Islamic digital tasbeeh: a realistic 3D gold sphere that jumps with every dhikr, five adhkar with full diacritics, exact counting, local statistics, and a fully offline installable PWA.
 
 ## Stack
 
 - React 19 + TypeScript + Vite
-- three.js عبر @react-three/fiber + @react-three/drei (ذهب PBR، بيئة مولّدة، ظل تلامس)
-- فيزياء ارتداد مخصصة في `src/physics/bounce.ts`
-- Web Audio API للصوت (`src/audio/engine.ts`)
-- IndexedDB للإحصائيات، localStorage للإعدادات
-- Service Worker يُولَّد وقت البناء من `src/pwa/sw-template.js`
-- بدون سيرفر، بدون قاعدة بيانات، بدون مفاتيح API
+- three.js via @react-three/fiber + @react-three/drei (PBR gold, generated environment, contact shadow)
+- Custom bounce physics (`src/physics/bounce.ts`), no physics engine
+- Web Audio API graph for voice + ambient layer (`src/audio/engine.ts`)
+- IndexedDB for statistics (`src/storage/`), localStorage for settings and session counts
+- Hand-written service worker generated at build time (`src/pwa/sw-template.js`)
+- Fonts self-hosted (Amiri for the dhikr text, Tajawal for UI), no runtime CDN
 
 ## Run
 
@@ -29,39 +18,88 @@
 npm install
 npm run dev        # http://localhost:5173
 npm run typecheck  # tsc --noEmit
-npm run build      # build into dist/ (also emits dist/sw.js)
+npm run build      # production build into dist/ (also emits dist/sw.js)
 npm run preview    # serve the production build on :4173
 ```
 
 ## Deploy
 
-النسخة المنشورة: GitHub Pages عبر GitHub Actions (`.github/workflows/deploy.yml`). التطبيق يُبنى بـ `base: '/athar/'` ويخرج مع `404.html` احتياطيًا، فيعمل على مسار المستودع مباشرة.
+The app is a static site. Upload the contents of `dist/` to any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages, nginx) served from the domain root. Requirements:
 
-The published build runs from the repository subpath; `vite.config.ts` sets `base: '/athar/'`, `public/manifest.webmanifest` uses the same scope, and the build emits a `404.html` copy of `index.html`.
+- HTTPS (service workers and installability need it; `localhost` is exempt).
+- Serve `index.html` for `/` — no SPA rewrite is needed because routing is hash based (`#/stats`).
+- Do not cache `sw.js` aggressively; every build emits a new one with a new version string.
+
+No server, no database, no API keys.
 
 ## Structure
 
 ```
 src/
-  3d/            sphere scene, textures, WebGL fallback
+  3d/            (three/) sphere scene, textures, WebGL fallback
   physics/       bounce + squash-and-stretch model
   audio/         manifest (sources + licences), Web Audio engine, tempo mapping
-  counter/       per-dhikr counts, undo, reset, targets, speed ramp
-  stats/         date helpers, aggregation, SVG charts
-  storage/       IndexedDB layer, settings
-  ui/            layout, icons, controls, modal, splash, install banner
+  counter/       session state: per-dhikr counts, undo, reset, targets, speed ramp
+  stats/         date helpers, aggregation, SVG charts, useSummary
+  storage/       IndexedDB layer, batched stats repo, settings
+  ui/            layout, icons, controls, modal, splash, install banner, providers
   pages/         Home, DhikrSelect, Stats, History, Settings
   pwa/           service-worker template + registration
 public/
-  audio/         five recitations + ambient bed (local files)
-  fonts/         self-hosted woff2
-  icons/         PWA icons
+  audio/voices/default/*.ogg   five recitations
+  audio/ambient/calm-pad.ogg   original ambient bed
+  fonts/                       self-hosted woff2
+  icons/                       PWA icons
+tools/
+  generate-ambient.py          regenerates the ambient bed deterministically
+  shots.mjs                    headless Chrome driver used for the screenshots
 ```
 
-## Audio and licences
+## Audio manifest and licences
 
-`src/audio/manifest.ts` is the single source of truth: every playable file has its path, duration, source and licence next to it. Ambient bed generated locally by `tools/generate-ambient.py`.
+`src/audio/manifest.ts` is the single source of truth. Every playable file has its path, duration, source and licence next to it.
 
-## Licence
+| File | What it is | Source / licence |
+| --- | --- | --- |
+| `voices/default/*.ogg` (5) | Recitations of the five adhkar, 2.25–3.35 s | Synthesised voice (Gemini TTS, voice Algieba), generated for this project, reviewed and approved by the owner. No third-party rights. |
+| `ambient/calm-pad.ogg` | 64 s instrument-free harmonic pad | Original work generated by `tools/generate-ambient.py` in this repo. No third-party rights. |
 
-Source published for personal use and reference. Fonts (Amiri, Tajawal) under the SIL Open Font License.
+There is a second voice set (`reciter`) and a second ambient slot (`nasheed`) declared in the manifest with no files. Both are disabled in the UI and documented, so a human reciter or a licensed nasheed can be dropped in by adding the file and filling in `licence`/`source`. Nothing plays that is not declared there.
+
+If a file is missing, the app does not fake it: the counter, haptics and visuals keep working, and the home screen says there is no recording for that dhikr while settings lists the missing files.
+
+## Behaviour details
+
+- **One count per tap.** The tap target is a single `<button>`; clicks (pointer, touch, Space/Enter) each add exactly one. Verified 12 rapid clicks → 12.
+- **Speed follows the rhythm.** `src/audio/tempo.ts` smooths the interval between taps and maps it to 1.0×–1.5×. Slow tapping stays at 1.0×, fast tapping reaches 1.5×, a pause eases back. Reset on new session, dhikr change, undo and reset. Switchable in settings.
+- **No overlap.** A new tap stops the previous source (short fade) and restarts the phrase at the current rate.
+- **Ambient layer.** Separate bus, own toggle and volume, fades in over 2.4 s, ducks to ~34% under the recitation, stops when the tab is hidden, never starts before a user gesture.
+- **Per-dhikr sessions.** Each dhikr keeps its own count and target; switching does not clear the others.
+- **Undo** decrements the session and the day's total. **Reset** clears the counter only; recorded statistics stay.
+- **Statistics** live in IndexedDB (`tasbeeh-noor`, the internal store name is kept so existing local data survives the rename): daily totals, per-dhikr totals, completed sessions, weekly blocks, streak, best day. Empty states are honest; no sample data anywhere.
+- **Reduced motion** (`prefers-reduced-motion`) gives a smaller jump, no spin, no particles, no idle bob.
+- **Weak/no WebGL** falls back to a CSS sphere so the app still counts.
+
+## Known limits
+
+- `playbackRate` raises pitch slightly as the phrase speeds up; true pitch-preserving time-stretch would need an AudioWorklet.
+- Vibration is unavailable on iOS Safari; the setting degrades silently.
+- The JS bundle is ~1.26 MB raw (~350 KB gzip) because of three.js; it is precached for offline use, but a lighter entry chunk is possible with route-level code splitting.
+- Audio is Opus in Ogg; Safari 17+ supports it, older Safari needs an AAC/MP3 copy.
+
+## Screenshots and motion capture
+
+`tools/shots.mjs` drives headless Chrome over the DevTools protocol and writes the stills plus `screenshots/report.json` (the functional checks). `tools/record.mjs` records five taps and encodes `screenshots/tasbeeh-taps.mp4`.
+
+```bash
+npm run build
+npx vite preview --port 4173 &
+node tools/shots.mjs      # stills + checks
+node tools/record.mjs     # five taps -> mp4
+```
+
+Headless Chrome in this container renders WebGL in software, so the screencast tops out at roughly 4-7 fps; the clip is retimed to the real duration and interpolated to 25 fps for viewing. On a real GPU the animation runs at 60 fps.
+
+## Sphere look
+
+The gold is a `MeshPhysicalMaterial` with `metalness 1`, a brushed + engraved star roughness map (0.2-0.45 range), slight anisotropy, and a generated equirectangular studio environment (`src/three/environment.ts`): a broad soft key from the top left, a warm rim from behind right, a dim bounce from below, and a cool counter-fill on the shadow side. No rectangular lightformers, so the reflection never shows a hard box, and no external HDRI, so it works offline.

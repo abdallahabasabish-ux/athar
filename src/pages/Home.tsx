@@ -1,0 +1,284 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { audioEngine } from '../audio/engine';
+import { useTasbeeh } from '../counter/SessionProvider';
+import { DHIKR, TARGET_PRESETS, dhikrById } from '../data/dhikr';
+import { useSummary } from '../stats/useStats';
+import ProgressRing from '../ui/ProgressRing';
+import Icon from '../ui/Icon';
+import Modal from '../ui/Modal';
+import { useSettings } from '../ui/SettingsProvider';
+import { useReducedMotion, type Route } from '../ui/hooks';
+import SphereStage from '../three/SphereStage';
+
+export default function Home({ go }: { go: (route: Route) => void }) {
+  const {
+    active,
+    count,
+    target,
+    progress,
+    rate,
+    tap,
+    undo,
+    reset,
+    startNewSession,
+    setActive,
+    setTarget,
+    canUndo,
+    completion,
+    dismissCompletion,
+  } = useTasbeeh();
+  const { settings, update } = useSettings();
+  const { summary } = useSummary();
+  const reduced = useReducedMotion();
+  const audio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
+
+  const [milestone, setMilestone] = useState(0);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customValue, setCustomValue] = useState('');
+
+  const dhikr = dhikrById(active);
+  const voiceMissing = audio.missing.includes(active);
+
+  useEffect(() => {
+    if (completion) setMilestone((value) => value + 1);
+  }, [completion]);
+
+  const applyCustom = () => {
+    const value = Number(customValue);
+    if (Number.isFinite(value) && value > 0) {
+      setTarget(value);
+      setCustomOpen(false);
+      setCustomValue('');
+    }
+  };
+
+  return (
+    <div className="home">
+      <section className="hero">
+        <button className="dhikr-pill" onClick={() => go('dhikr')} aria-label="تغيير الذكر">
+          <span className="dhikr-text">{dhikr.text}</span>
+          <Icon name="chevron" size={16} />
+        </button>
+
+        <div className="stage">
+          <div className="stage-glow" />
+          <ProgressRing progress={progress} />
+          <SphereStage tapSignal={count} milestone={milestone} reduced={reduced} />
+          <button
+            className="tap-target"
+            onClick={tap}
+            aria-label={`تسبيح ${dhikr.latin} — اضغط أو اضغط مفتاح المسافة`}
+          />
+          {count > 0 && !reduced ? <span className="pulse" key={count} /> : null}
+        </div>
+
+        <div className="counter-block">
+          <div className="counter num" aria-live="polite" aria-atomic="true">
+            {count}
+          </div>
+          <div className="counter-meta">
+            <span className="num">الهدف {target}</span>
+            <span aria-hidden="true">·</span>
+            <span className="num">المتبقي {Math.max(0, target - count)}</span>
+            {settings.speedRamp && rate > 1.03 ? (
+              <span className="rate-chip num" title="سرعة القراءة تتبع سرعة ضغطك">
+                <Icon name="play" size={11} /> {rate.toFixed(2)}×
+              </span>
+            ) : null}
+          </div>
+          <p className="hint">
+            {voiceMissing && settings.sound
+              ? 'لا يوجد تسجيل لهذا الذكر بعد — العدّ والاهتزاز يعملان.'
+              : 'اضغط الكرة للتسبيح · مسافة أو Enter من الكيبورد'}
+          </p>
+        </div>
+
+        <div className="quick-actions">
+          <button className="icon-btn" onClick={undo} disabled={!canUndo}>
+            <Icon name="undo" size={17} /> تراجع
+          </button>
+          <button className="icon-btn" onClick={() => setConfirmReset(true)} disabled={count === 0}>
+            <Icon name="reset" size={17} /> تصفير
+          </button>
+          <button
+            className={`icon-btn ${settings.sound ? 'gold' : ''}`}
+            onClick={() => update({ sound: !settings.sound })}
+            aria-pressed={settings.sound}
+          >
+            <Icon name={settings.sound ? 'sound' : 'mute'} size={17} />
+            {settings.sound ? 'الصوت' : 'صامت'}
+          </button>
+        </div>
+
+        <div className="targets" role="group" aria-label="هدف الجلسة">
+          {TARGET_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              className={`chip num ${target === preset ? 'active' : ''}`}
+              onClick={() => setTarget(preset)}
+              aria-pressed={target === preset}
+            >
+              {preset}
+            </button>
+          ))}
+          <button className="chip" onClick={() => setCustomOpen(true)}>
+            مخصص
+          </button>
+        </div>
+
+        <div className="today-row">
+          <span>
+            اليوم <b className="num">{summary.today}</b>
+          </span>
+          <span>
+            الإجمالي <b className="num">{summary.lifetime}</b>
+          </span>
+          <span>
+            السلسلة <b className="num">{summary.streak}</b> يوم
+          </span>
+        </div>
+      </section>
+
+      <aside className="aside">
+        <div className="aside-card">
+          <div className="aside-title">لمحة اليوم</div>
+          <div className="mini-stats">
+            <div className="mini-stat">
+              <b className="num">{summary.today}</b>
+              <span>اليوم</span>
+            </div>
+            <div className="mini-stat">
+              <b className="num">{summary.week}</b>
+              <span>هذا الأسبوع</span>
+            </div>
+            <div className="mini-stat">
+              <b className="num">{summary.lifetime}</b>
+              <span>الإجمالي</span>
+            </div>
+          </div>
+        </div>
+        <div className="aside-card">
+          <div className="aside-title">تبديل الذكر</div>
+          <div className="quick-list">
+            {DHIKR.map((item) => (
+              <button
+                key={item.id}
+                className={`quick-item ${item.id === active ? 'active' : ''}`}
+                onClick={() => setActive(item.id)}
+              >
+                <span className="qtext">{item.text}</span>
+                <span className="qcount num">{summary.perDhikr[item.id]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="aside-card">
+          <div className="aside-title">فضل الذكر</div>
+          <div className="virtue-text">{dhikr.text}</div>
+          <p className="virtue-meaning">{dhikr.meaning}</p>
+          <p className="virtue-hint">{dhikr.hint}</p>
+        </div>
+      </aside>
+
+      <div className="home-footer">
+        <div className="info-card">
+          <h3>
+            <Icon name="beads" size={17} /> كيف تستخدمه
+          </h3>
+          <p>اضغط الكرة أو مفتاح المسافة لكل تسبيحة. العدّاد يزيد واحدًا بالضبط، ولكل ذكر عدّاده وهدفه.</p>
+        </div>
+        <div className="info-card">
+          <h3>
+            <Icon name="offline" size={17} /> يعمل بدون إنترنت
+          </h3>
+          <p>بعد أول فتح تُخزَّن الصفحات والأصوات على جهازك، فيكمل التسبيح والإحصائيات بدون اتصال.</p>
+        </div>
+        <div className="info-card">
+          <h3>
+            <Icon name="chart" size={17} /> بياناتك عندك
+          </h3>
+          <p>كل الأرقام محفوظة محليًا في جهازك فقط، ولا تُرسل لأي سيرفر. تقدر تمسحها من الإعدادات.</p>
+        </div>
+      </div>
+
+      {completion ? (
+        <div className="completion" role="dialog" aria-modal="true" aria-label="اكتمل الهدف">
+          <div className="completion-card">
+            <div className="completion-mark">
+              <Icon name="sparkle" size={56} />
+            </div>
+            <div className="completion-title">تمّت {completion.target} تسبيحة</div>
+            <p className="completion-text">
+              {dhikrById(completion.dhikrId).text} — تقبّل الله. تبدأ جلسة جديدة متى شئت.
+            </p>
+            <div className="modal-actions">
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  dismissCompletion();
+                  startNewSession();
+                }}
+              >
+                جلسة جديدة
+              </button>
+              <button className="btn btn-ghost" onClick={dismissCompletion}>
+                متابعة العدّ
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmReset ? (
+        <Modal title="تصفير العدّاد؟" onClose={() => setConfirmReset(false)}>
+          <p className="modal-body">
+            سيبدأ عدّ {dhikr.text} من صفر. الإحصائيات المسجّلة في الأيام السابقة تبقى كما هي.
+          </p>
+          <div className="modal-actions">
+            <button
+              className="btn btn-danger"
+              onClick={() => {
+                reset();
+                setConfirmReset(false);
+              }}
+            >
+              تصفير
+            </button>
+            <button className="btn btn-ghost" onClick={() => setConfirmReset(false)}>
+              إلغاء
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {customOpen ? (
+        <Modal title="هدف مخصص" onClose={() => setCustomOpen(false)}>
+          <p className="modal-body">اكتب عدد التسبيحات الذي تريد الوصول إليه في هذه الجلسة.</p>
+          <input
+            className="select num"
+            style={{ width: '100%', marginTop: 12, height: 46 }}
+            type="number"
+            min={1}
+            max={100000}
+            inputMode="numeric"
+            value={customValue}
+            onChange={(event) => setCustomValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') applyCustom();
+            }}
+            aria-label="الهدف المخصص"
+          />
+          <div className="modal-actions">
+            <button className="btn btn-primary" onClick={applyCustom}>
+              حفظ
+            </button>
+            <button className="btn btn-ghost" onClick={() => setCustomOpen(false)}>
+              إلغاء
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
