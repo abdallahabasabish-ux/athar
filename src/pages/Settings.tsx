@@ -37,7 +37,7 @@ export default function Settings() {
 
   const replay = () => {
     audioEngine.unlock();
-    void audioEngine.playDhikr(active, 1, settings.voiceSetId);
+    audioEngine.playDhikr(active, settings.voiceSetId);
   };
 
   const resetEverything = async () => {
@@ -93,6 +93,16 @@ export default function Settings() {
               <Icon name="play" size={15} /> سماع {dhikr.text}
             </button>
           </div>
+          {!audio.volumeSupported ? (
+            <div className="note" style={{ padding: 0, borderTop: 'none' }}>
+              <b>ملاحظة:</b> على iPhone مستوى الصوت بيتحكم فيه زرار الجهاز، ومستوى التطبيق مش بيتأثر.
+            </div>
+          ) : null}
+          {audio.lastError ? (
+            <div className="note" style={{ padding: 0, borderTop: 'none' }}>
+              <b>آخر خطأ تشغيل:</b> {audio.lastError}
+            </div>
+          ) : null}
           {audio.missing.length > 0 ? (
             <div className="note" style={{ padding: 0, borderTop: 'none' }}>
               <b>تنبيه:</b> {audio.missing.length} من الأذكار ملفها غير موجود على الجهاز — العدّ والاهتزاز
@@ -113,16 +123,6 @@ export default function Settings() {
           <button className="icon-btn" onClick={() => void runProbe()} disabled={probing}>
             <Icon name="play" size={15} /> {probing ? 'جارٍ الاختبار…' : 'اختبر'}
           </button>
-        </Row>
-        <Row
-          label="تسريع الذكر مع كل ضغطة"
-          description="السرعة تتبع إيقاع ضغطك: الضغط البطيء 1.0×، والسريع يوصل 1.5× ثم يرجع طبيعي بعد التوقف"
-        >
-          <Switch
-            checked={settings.speedRamp}
-            onChange={(value) => update({ speedRamp: value })}
-            label="تسريع الذكر مع كل ضغطة"
-          />
         </Row>
       </section>
 

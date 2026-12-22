@@ -1,6 +1,8 @@
 /* ---------- shell ---------- */
 .app {
   position: relative;
+  overflow-x: hidden;
+  max-width: 100%;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -25,7 +27,7 @@
   position: fixed;
   inset: 0;
   z-index: -1;
-  background-image: url('/athar/pattern.svg');
+  background-image: url('../pattern.svg');
   background-size: 160px 160px;
   opacity: 0.06;
   pointer-events: none;
@@ -43,7 +45,7 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 0 clamp(14px, 4vw, 28px);
+  padding: 0 max(clamp(14px, 4vw, 28px), env(safe-area-inset-right)) 0 max(clamp(14px, 4vw, 28px), env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   backdrop-filter: blur(18px) saturate(1.1);
   border-bottom: 1px solid var(--line);
@@ -113,10 +115,11 @@
 
 .main {
   flex: 1;
+  min-width: 0;
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: clamp(16px, 3vw, 32px) clamp(14px, 4vw, 28px) calc(var(--tabbar-h) + 28px);
+  padding: clamp(16px, 3vw, 32px) max(clamp(14px, 4vw, 28px), env(safe-area-inset-right)) calc(var(--tabbar-h) + 28px) max(clamp(14px, 4vw, 28px), env(safe-area-inset-left));
 }
 @media (min-width: 860px) {
   .main {
@@ -266,7 +269,8 @@
 
 .stage {
   position: relative;
-  width: clamp(250px, 74vw, 380px);
+  width: min(clamp(230px, 82vw, 360px), calc(100vw - 40px));
+  max-width: 100%;
   aspect-ratio: 1;
   margin: clamp(10px, 3vw, 22px) auto 0;
   display: grid;
@@ -315,6 +319,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
   transform: rotate(-90deg);
   pointer-events: none;
 }
@@ -382,6 +387,8 @@
 }
 .counter-meta {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 10px;
   color: var(--text-dim);
@@ -477,6 +484,8 @@
 }
 .today-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 18px;
   margin-top: 20px;
   color: var(--text-faint);
@@ -1471,4 +1480,125 @@
 }
 [data-theme='light'] .stage-glow {
   background: radial-gradient(circle at 50% 45%, rgba(212, 175, 55, 0.22), transparent 62%);
+}
+
+/* defensive: never let a wide child push the page sideways */
+.home,
+.hero,
+.page,
+.card,
+.aside {
+  min-width: 0;
+  max-width: 100%;
+}
+
+
+/* ---------- single bead ---------- */
+.single-bead {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  border-radius: 50%;
+}
+.single-bead:active {
+  cursor: grabbing;
+}
+.single-bead:focus-visible {
+  outline: 2px solid var(--gold-soft);
+  outline-offset: 8px;
+}
+.chain-wrap {
+  position: absolute;
+  inset: -18%;
+  z-index: 0;
+  pointer-events: none;
+  mask-image: radial-gradient(circle at 50% 45%, #000 42%, transparent 78%);
+  -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 42%, transparent 78%);
+}
+.chain-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bead-layer {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  will-change: transform, opacity;
+}
+.bead-layer > div {
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+.bead-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.5));
+}
+@keyframes bead-in-right {
+  from {
+    transform: translateX(72%) rotate(8deg) scale(0.94);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes bead-in-left {
+  from {
+    transform: translateX(-72%) rotate(-8deg) scale(0.94);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.bead-in-right {
+  animation: bead-in-right 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bead-in-left {
+  animation: bead-in-left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.single-bead.is-reduced .bead-in-right,
+.single-bead.is-reduced .bead-in-left {
+  animation: none;
+}
+.bead-rail {
+  position: absolute;
+  bottom: -2px;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  opacity: 0.75;
+}
+.bead-rail span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(212, 175, 55, 0.22);
+}
+.bead-rail span.active {
+  width: 6px;
+  height: 6px;
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+}
+.bead-rail span.active.silver {
+  background: #dfe6ea;
+  box-shadow: 0 0 8px rgba(223, 230, 234, 0.8);
 }

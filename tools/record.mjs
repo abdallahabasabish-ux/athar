@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync, readdirSync } from 'node:fs';
 
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173';
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173/athar';
 const PORT = 9334;
 const FRAMES = '/tmp/tasbeeh-frames';
 const OUT = 'screenshots/tasbeeh-taps.mp4';

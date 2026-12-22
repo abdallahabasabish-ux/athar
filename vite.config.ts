@@ -26,13 +26,16 @@ function serviceWorkerPlugin(): Plugin {
         }
       };
       walk(dist);
+      const base = '/athar/';
+      const scoped = files.map((file) => `${base.replace(/\/$/, '')}${file}`);
       const template = readFileSync('src/pwa/sw-template.js', 'utf8');
       const version = Date.now().toString(36);
       writeFileSync(
         join(dist, 'sw.js'),
         template
-          .replace('__PRECACHE_MANIFEST__', JSON.stringify(files, null, 0))
-          .replace('__BUILD_VERSION__', version),
+          .replace('__PRECACHE_MANIFEST__', JSON.stringify(scoped, null, 0))
+          .replace('__BUILD_VERSION__', version)
+          .replace('__BASE__', base),
       );
       writeFileSync(join(dist, '404.html'), readFileSync(join(dist, 'index.html')));
       // eslint-disable-next-line no-console

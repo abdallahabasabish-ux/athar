@@ -24,7 +24,7 @@ npm run preview    # serve the production build on :4173
 
 ## Deploy
 
-The app is a static site. Upload the contents of `dist/` to any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages, nginx) served from the domain root. Requirements:
+The app is a static site built for the sub-path **`/athar/`** (`base` in `vite.config.ts`). Upload the contents of `dist/` so they are served at `https://your-host/athar/`; the manifest `start_url`/`scope`, the service-worker scope and every asset URL already point there. To deploy at the domain root instead, set `base: '/'` and change the manifest paths back, then rebuild. Requirements:
 
 - HTTPS (service workers and installability need it; `localhost` is exempt).
 - Serve `index.html` for `/` — no SPA rewrite is needed because routing is hash based (`#/stats`).
@@ -77,8 +77,9 @@ Settings → «اختبار الصوت على هذا الجهاز» decodes all 
 ## Behaviour details
 
 - **One count per tap.** The tap target is a single `<button>`; clicks (pointer, touch, Space/Enter) each add exactly one. Verified 12 rapid clicks → 12.
-- **Speed follows the rhythm.** `src/audio/tempo.ts` smooths the interval between taps and maps it to 1.0×–1.5×. Slow tapping stays at 1.0×, fast tapping reaches 1.5×, a pause eases back. Reset on new session, dhikr change, undo and reset. Switchable in settings.
-- **No overlap.** A new tap stops the previous source (short fade) and restarts the phrase at the current rate.
+- **Recitation always plays at its recorded pace.** `playbackRate` is fixed at 1.0, so speed and pitch never change. An earlier build ramped the rate with the tapping rhythm; the owner heard it as slightly fast, so the ramp and its toggle were removed rather than left as a control that changes nothing.
+- **No overlap.** A new tap rewinds the same media element and restarts the phrase immediately; nothing queues.
+- **Playback uses `<audio>` elements, not Web Audio.** iOS Safari routes Web Audio through the ambient channel, which the hardware silent switch mutes. Media elements play on the media channel and report their own error text, which the app surfaces on screen if `play()` rejects.
 - **Ambient layer.** Separate bus, own toggle and volume, fades in over 2.4 s, ducks to ~34% under the recitation, stops when the tab is hidden, never starts before a user gesture.
 - **Per-dhikr sessions.** Each dhikr keeps its own count and target; switching does not clear the others.
 - **Undo** decrements the session and the day's total. **Reset** clears the counter only; recorded statistics stay.
@@ -106,6 +107,10 @@ node tools/record.mjs     # five taps -> mp4
 
 Headless Chrome in this container renders WebGL in software, so the screencast tops out at roughly 4-7 fps; the clip is retimed to the real duration and interpolated to 25 fps for viewing. On a real GPU the animation runs at 60 fps.
 
-## Sphere look
+## The bead
+
+The home screen is a single malachite bead in front, with the rest of the misbaha receding behind it as a blurred, dimmed chain (real scale + blur + opacity per step, not a flat duplicate). Silver separators appear every eleventh bead, and the imam bead with its tassel sits at the faded far end. Drag the bead left or right, or tap it, for one count per gesture; only horizontal movement is captured, so the page still scrolls vertically. The active bead is the only element in focus.
+
+
 
 The gold is a `MeshPhysicalMaterial` with `metalness 1`, a brushed + engraved star roughness map (0.2-0.45 range), slight anisotropy, and a generated equirectangular studio environment (`src/three/environment.ts`): a broad soft key from the top left, a warm rim from behind right, a dim bounce from below, and a cool counter-fill on the shadow side. No rectangular lightformers, so the reflection never shows a hard box, and no external HDRI, so it works offline.

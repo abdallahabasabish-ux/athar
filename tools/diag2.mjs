@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const p = await b.newPage();
+p.on('console', m => console.log('CONSOLE', m.type(), m.text().slice(0,300)));
+p.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0,400)));
+p.on('requestfailed', r => console.log('FAILED', r.url(), r.failure()?.errorText));
+p.on('response', r => { if (r.status() >= 400) console.log('HTTP', r.status(), r.url()); });
+await p.goto('http://127.0.0.1:4173/athar/', { waitUntil: 'networkidle' }).catch(e => console.log('GOTO', String(e).slice(0,200)));
+await p.waitForTimeout(2500);
+console.log('HTML', (await p.content()).slice(0, 600));
+console.log('BODY', (await p.evaluate(() => document.body.innerText)).slice(0, 300));
+await b.close();

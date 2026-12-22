@@ -11,7 +11,6 @@ export interface Settings {
   ambientEnabled: boolean;
   ambientVolume: number;
   ambientTrackId: string;
-  speedRamp: boolean;
   installDismissed: boolean;
 }
 
@@ -26,7 +25,6 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientEnabled: false,
   ambientVolume: 0.3,
   ambientTrackId: DEFAULT_AMBIENT_TRACK,
-  speedRamp: true,
   installDismissed: false,
 };
 

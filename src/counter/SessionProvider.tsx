@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react';
 import { audioEngine } from '../audio/engine';
-import { TempoRamp } from '../audio/tempo';
 import { DEFAULT_TARGET, DHIKR_IDS, MAX_TARGET, MIN_TARGET, type DhikrId } from '../data/dhikr';
 import { dayKey } from '../stats/dates';
 import { recordCompletedSession, recordDelta, subscribe } from '../storage/statsRepo';
@@ -33,11 +32,11 @@ export interface TasbeehApi {
   count: number;
   target: number;
   progress: number;
-  rate: number;
   canUndo: boolean;
   completion: CompletionState | null;
   revision: number;
   tap: () => void;
+  advance: (steps: number) => void;
   undo: () => void;
   reset: () => void;
   startNewSession: () => void;
@@ -95,9 +94,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   stateRef.current = state;
 
   const [completion, setCompletion] = useState<CompletionState | null>(null);
-  const [rate, setRate] = useState(1);
   const [revision, setRevision] = useState(0);
-  const tempo = useRef(new TempoRamp());
 
   useEffect(() => subscribe(() => setRevision((r) => r + 1)), []);
 
@@ -114,37 +111,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState(next);
   }, []);
 
-  const tap = useCallback(() => {
-    const current = stateRef.current;
-    const id = current.active;
-    const nextCount = (current.counts[id] ?? 0) + 1;
-    const target = current.targets[id] ?? DEFAULT_TARGET;
-    const activeSettings = settingsRef.current;
+  const advance = useCallback(
+    (steps: number) => {
+      const current = stateRef.current;
+      const id = current.active;
+      const from = current.counts[id] ?? 0;
+      const target = current.targets[id] ?? DEFAULT_TARGET;
+      const to = Math.max(0, from + Math.max(0, Math.round(steps)));
+      if (to === from) return;
+      const activeSettings = settingsRef.current;
 
-    commit({ ...current, counts: { ...current.counts, [id]: nextCount } });
+      commit({ ...current, counts: { ...current.counts, [id]: to } });
 
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const nextRate = activeSettings.speedRamp ? tempo.current.tap(now) : 1;
-    setRate(nextRate);
+      if (activeSettings.sound) {
+        audioEngine.playDhikr(id, activeSettings.voiceSetId);
+      }
+      if (activeSettings.vibration) vibrate(9);
 
-    if (activeSettings.sound) {
-      void audioEngine.playDhikr(id, nextRate, activeSettings.voiceSetId);
-    }
-    if (activeSettings.vibration) vibrate(9);
+      recordDelta(id, dayKey(), to - from);
 
-    recordDelta(id, dayKey(), 1);
+      if (from < target && to >= target) {
+        setCompletion({ dhikrId: id, target });
+        if (activeSettings.vibration) vibrate([14, 40, 22]);
+        void recordCompletedSession({
+          dhikrId: id,
+          target,
+          count: to,
+          completedAt: Date.now(),
+        });
+      }
+    },
+    [commit],
+  );
 
-    if (nextCount === target) {
-      setCompletion({ dhikrId: id, target });
-      if (activeSettings.vibration) vibrate([14, 40, 22]);
-      void recordCompletedSession({
-        dhikrId: id,
-        target,
-        count: nextCount,
-        completedAt: Date.now(),
-      });
-    }
-  }, [commit]);
+  const tap = useCallback(() => advance(1), [advance]);
 
   const undo = useCallback(() => {
     const current = stateRef.current;
@@ -153,20 +153,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (count <= 0) return;
     commit({ ...current, counts: { ...current.counts, [id]: count - 1 } });
     recordDelta(id, dayKey(), -1);
-    tempo.current.reset();
-    setRate(1);
     setCompletion((prev) => (prev && count - 1 < prev.target ? null : prev));
-    audioEngine.stopVoice(0.05);
+    audioEngine.stopVoice();
   }, [commit]);
 
   const reset = useCallback(() => {
     const current = stateRef.current;
     const id = current.active;
     commit({ ...current, counts: { ...current.counts, [id]: 0 } });
-    tempo.current.reset();
-    setRate(1);
     setCompletion(null);
-    audioEngine.stopVoice(0.05);
+    audioEngine.stopVoice();
   }, [commit]);
 
   const startNewSession = reset;
@@ -176,10 +172,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       if (current.active === id) return;
       commit({ ...current, active: id });
-      tempo.current.reset();
-      setRate(1);
       setCompletion(null);
-      audioEngine.stopVoice(0.06);
+      audioEngine.stopVoice();
     },
     [commit],
   );
@@ -208,11 +202,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       count,
       target,
       progress: target > 0 ? Math.min(1, count / target) : 0,
-      rate,
       canUndo: count > 0,
       completion,
       revision,
       tap,
+      advance,
       undo,
       reset,
       startNewSession,
@@ -224,10 +218,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       state,
       count,
       target,
-      rate,
       completion,
       revision,
       tap,
+      advance,
       undo,
       reset,
       startNewSession,

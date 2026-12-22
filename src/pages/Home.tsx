@@ -1,23 +1,19 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { audioEngine } from '../audio/engine';
 import { useTasbeeh } from '../counter/SessionProvider';
 import { DHIKR, TARGET_PRESETS, dhikrById } from '../data/dhikr';
 import { useSummary } from '../stats/useStats';
-import ProgressRing from '../ui/ProgressRing';
 import Icon from '../ui/Icon';
 import Modal from '../ui/Modal';
 import { useSettings } from '../ui/SettingsProvider';
 import { useReducedMotion, type Route } from '../ui/hooks';
-import SphereStage from '../three/SphereStage';
+import SingleBead from '../beads/SingleBead';
 
 export default function Home({ go }: { go: (route: Route) => void }) {
   const {
     active,
     count,
     target,
-    progress,
-    rate,
-    tap,
     undo,
     reset,
     startNewSession,
@@ -26,23 +22,19 @@ export default function Home({ go }: { go: (route: Route) => void }) {
     canUndo,
     completion,
     dismissCompletion,
+    advance,
   } = useTasbeeh();
   const { settings, update } = useSettings();
   const { summary } = useSummary();
   const reduced = useReducedMotion();
   const audio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
 
-  const [milestone, setMilestone] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
 
   const dhikr = dhikrById(active);
   const voiceMissing = audio.missing.includes(active);
-
-  useEffect(() => {
-    if (completion) setMilestone((value) => value + 1);
-  }, [completion]);
 
   const applyCustom = () => {
     const value = Number(customValue);
@@ -63,14 +55,7 @@ export default function Home({ go }: { go: (route: Route) => void }) {
 
         <div className="stage">
           <div className="stage-glow" />
-          <ProgressRing progress={progress} />
-          <SphereStage tapSignal={count} milestone={milestone} reduced={reduced} />
-          <button
-            className="tap-target"
-            onClick={tap}
-            aria-label={`تسبيح ${dhikr.latin} — اضغط أو اضغط مفتاح المسافة`}
-          />
-          {count > 0 && !reduced ? <span className="pulse" key={count} /> : null}
+          <SingleBead count={count} reduced={reduced} onAdvance={advance} />
         </div>
 
         <div className="counter-block">
@@ -81,16 +66,13 @@ export default function Home({ go }: { go: (route: Route) => void }) {
             <span className="num">الهدف {target}</span>
             <span aria-hidden="true">·</span>
             <span className="num">المتبقي {Math.max(0, target - count)}</span>
-            {settings.speedRamp && rate > 1.03 ? (
-              <span className="rate-chip num" title="سرعة القراءة تتبع سرعة ضغطك">
-                <Icon name="play" size={11} /> {rate.toFixed(2)}×
-              </span>
-            ) : null}
           </div>
           <p className="hint">
-            {voiceMissing && settings.sound
-              ? 'لا يوجد تسجيل لهذا الذكر بعد — العدّ والاهتزاز يعملان.'
-              : 'اضغط الكرة للتسبيح · مسافة أو Enter من الكيبورد'}
+            {audio.lastError
+              ? `تعذّر تشغيل الصوت (${audio.lastError}) — العدّ شغال.`
+              : voiceMissing && settings.sound
+                ? 'لا يوجد تسجيل لهذا الذكر بعد — العدّ والاهتزاز يعملان.'
+                : 'اسحب الحبة يمينًا أو يسارًا، أو اضغطها · مسافة للعدّ'}
           </p>
         </div>
 

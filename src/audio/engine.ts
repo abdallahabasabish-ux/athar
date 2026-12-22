@@ -1,5 +1,6 @@
 import type { DhikrId } from '../data/dhikr';
-import { ambientTrackById, voiceSetById, type AudioSource } from './manifest';
+import { asset } from '../lib/base';
+import { ambientTrackById, voiceSetById } from './manifest';
 
 type Listener = () => void;
 
@@ -8,45 +9,36 @@ export interface AudioSnapshot {
   missing: DhikrId[];
   ambientAvailable: boolean;
   ambientPlaying: boolean;
+  nowPlaying: DhikrId | null;
+  lastError: string | null;
+  volumeSupported: boolean;
 }
 
-const FADE_IN = 2.4;
-const FADE_OUT = 1.2;
 const DUCK_LEVEL = 0.34;
-const DUCK_IN = 0.09;
-const DUCK_OUT = 0.55;
 
 /**
- * Single Web Audio graph for the whole app.
+ * Playback runs on real <audio> elements, not Web Audio.
  *
- * voice  -> voiceBus -> master -> compressor -> out
- * ambience -> ambientGain -> duck -> master
- *
- * A new tap always stops the previous phrase and restarts it at the current
- * rate, so phrases never queue or overlap.
+ * iOS Safari routes Web Audio through the "ambient" channel, which the hardware
+ * silent switch mutes, and it ignores the ringer state for media elements. A
+ * media element also keeps the browser's own error text, so a failure can be
+ * shown instead of guessed at. Each dhikr gets one element (reused, so a new
+ * tap restarts the phrase rather than queuing) and the ambient bed has its own
+ * looping element.
  */
 class AudioEngine {
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private voiceBus: GainNode | null = null;
-  private ambientBus: GainNode | null = null;
-  private duck: GainNode | null = null;
-
-  private voiceSource: AudioBufferSourceNode | null = null;
-  private voiceGain: GainNode | null = null;
-  private ambientSource: AudioBufferSourceNode | null = null;
-  private ambientGain: GainNode | null = null;
-
-  private buffers = new Map<string, AudioBuffer | null>();
-  private canPlay = new Map<string, boolean>();
-  private pending = new Map<string, Promise<AudioBuffer | null>>();
+  private voiceEls = new Map<string, HTMLAudioElement>();
+  private ambientEl: HTMLAudioElement | null = null;
+  private ambientTrackId = 'calm-pad';
 
   private voiceVolume = 0.9;
   private ambientVolume = 0.3;
   private muted = false;
   private ambientEnabled = false;
-  private ambientSources: AudioSource[] = [];
-  private ambientWanted = false;
+
+  private fadeFrame: number | null = null;
+  private ducked = false;
+  private volumeSupported: boolean | null = null;
 
   private listeners = new Set<Listener>();
   private snapshot: AudioSnapshot = {
@@ -54,6 +46,9 @@ class AudioEngine {
     missing: [],
     ambientAvailable: true,
     ambientPlaying: false,
+    nowPlaying: null,
+    lastError: null,
+    volumeSupported: true,
   };
 
   subscribe = (listener: Listener): (() => void) => {
@@ -70,295 +65,248 @@ class AudioEngine {
     for (const listener of this.listeners) listener();
   }
 
-  /** Creates the AudioContext. Must run inside a user gesture the first time. */
-  unlock(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
-      return;
+  /**
+   * Builds an <audio> element with one <source> per format. The browser picks
+   * the first type it supports and moves to the next one if a file fails to
+   * load, so AAC is used where it works and Ogg remains a real fallback.
+   */
+  private createElement(sources: { src: string; type: string }[]): HTMLAudioElement {
+    const el = document.createElement('audio');
+    el.preload = 'auto';
+    el.setAttribute('playsinline', 'true');
+    el.setAttribute('webkit-playsinline', 'true');
+    for (const source of sources) {
+      const node = document.createElement('source');
+      node.src = asset(source.src);
+      node.type = source.type;
+      el.appendChild(node);
     }
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) {
-      this.emit({ unlocked: false, ambientAvailable: false });
-      return;
-    }
+    el.load();
+    return el;
+  }
+
+  private supportsVolume(el: HTMLAudioElement): boolean {
+    if (this.volumeSupported !== null) return this.volumeSupported;
     try {
-      const ctx = new Ctor({ latencyHint: 'interactive' });
-      const master = ctx.createGain();
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -14;
-      compressor.knee.value = 22;
-      compressor.ratio.value = 3;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.22;
-      const voiceBus = ctx.createGain();
-      const ambientBus = ctx.createGain();
-      const duck = ctx.createGain();
-
-      master.gain.value = this.muted ? 0 : 1;
-      voiceBus.gain.value = this.voiceVolume;
-      ambientBus.gain.value = this.ambientVolume;
-      duck.gain.value = 1;
-
-      voiceBus.connect(master);
-      ambientBus.connect(duck);
-      duck.connect(master);
-      master.connect(compressor);
-      compressor.connect(ctx.destination);
-
-      this.ctx = ctx;
-      this.master = master;
-      this.voiceBus = voiceBus;
-      this.ambientBus = ambientBus;
-      this.duck = duck;
-      this.emit({ unlocked: true });
-      void ctx.resume();
+      const before = el.volume;
+      el.volume = before * 0.5;
+      const after = el.volume;
+      el.volume = before;
+      this.volumeSupported = Math.abs(after - before * 0.5) < 0.02;
     } catch {
-      this.emit({ unlocked: false, ambientAvailable: false });
+      this.volumeSupported = false;
     }
+    this.emit({ volumeSupported: this.volumeSupported });
+    return this.volumeSupported;
+  }
+
+  /** Must be called from a user gesture the first time (iOS autoplay policy). */
+  unlock(): void {
+    if (!this.snapshot.unlocked) this.emit({ unlocked: true });
+  }
+
+  private voiceElement(dhikrId: DhikrId, voiceSetId: string): HTMLAudioElement | null {
+    const set = voiceSetById(voiceSetId);
+    const track = set.tracks[dhikrId];
+    if (!track || track.sources.length === 0) return null;
+    const key = `${voiceSetId}:${dhikrId}`;
+    let el = this.voiceEls.get(key);
+    if (!el) {
+      el = this.createElement(track.sources);
+      el.addEventListener('error', () => {
+        const code = el?.error?.code ?? 0;
+        const message = el?.error?.message || `media error ${code}`;
+        this.emit({ lastError: message });
+        this.markMissing(dhikrId);
+      });
+      el.addEventListener('ended', () => {
+        this.emit({ nowPlaying: null });
+        this.unduck();
+      });
+      el.addEventListener('playing', () => {
+        this.emit({ nowPlaying: dhikrId, lastError: null });
+        this.supportsVolume(el as HTMLAudioElement);
+        this.duck();
+      });
+      this.voiceEls.set(key, el);
+    }
+    return el;
+  }
+
+  /** Warms every element so the first tap is not late. */
+  preload(voiceSetId: string, ambientTrackId: string): void {
+    const set = voiceSetById(voiceSetId);
+    for (const id of Object.keys(set.tracks) as DhikrId[]) {
+      const el = this.voiceElement(id, voiceSetId);
+      if (el) {
+        el.volume = this.muted ? 0 : this.voiceVolume;
+        try {
+          el.load();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    this.ambientTrackId = ambientTrackId;
+    this.ambientElement();
+  }
+
+  playDhikr(dhikrId: DhikrId, voiceSetId: string): boolean {
+    const el = this.voiceElement(dhikrId, voiceSetId);
+    if (!el) {
+      this.markMissing(dhikrId);
+      return false;
+    }
+    this.emit({ unlocked: true });
+    try {
+      el.pause();
+      try {
+        el.currentTime = 0;
+      } catch {
+        /* not seekable yet */
+      }
+      // Recitation always plays at its recorded pace: no rate ramp, no pitch shift.
+      el.playbackRate = 1;
+      el.volume = this.muted ? 0 : this.voiceVolume;
+      const started = el.play();
+      if (started && typeof started.then === 'function') {
+        started
+          .then(() => {
+            this.emit({ lastError: null });
+            this.duck();
+          })
+          .catch((error: unknown) => {
+            const name = error instanceof Error ? error.name : 'Error';
+            const message = error instanceof Error ? error.message : String(error);
+            this.emit({ lastError: `${name}: ${message}` });
+          });
+      } else {
+        this.duck();
+      }
+      return true;
+    } catch (error) {
+      this.emit({ lastError: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  }
+
+  stopVoice(): void {
+    for (const el of this.voiceEls.values()) {
+      try {
+        el.pause();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.emit({ nowPlaying: null });
+    this.unduck();
   }
 
   setVoiceVolume(value: number): void {
     this.voiceVolume = Math.max(0, Math.min(1, value));
-    if (this.voiceBus && this.ctx) {
-      this.voiceBus.gain.setTargetAtTime(this.voiceVolume, this.ctx.currentTime, 0.05);
-    }
+    if (this.muted) return;
+    for (const el of this.voiceEls.values()) el.volume = this.voiceVolume;
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.04);
-    }
+    for (const el of this.voiceEls.values()) el.volume = muted ? 0 : this.voiceVolume;
+    if (this.ambientEl) this.ambientEl.volume = muted ? 0 : this.ambientVolume;
   }
 
   setAmbientVolume(value: number): void {
     this.ambientVolume = Math.max(0, Math.min(1, value));
-    if (this.ambientBus && this.ctx) {
-      this.ambientBus.gain.setTargetAtTime(this.ambientVolume, this.ctx.currentTime, 0.08);
+    if (this.ambientEl && !this.muted) {
+      this.ambientEl.volume = this.ambientVolume * (this.ducked ? DUCK_LEVEL : 1);
     }
   }
 
-  /**
-   * Orders a track's files by what this browser says it can play, keeping the
-   * manifest's preference (AAC first) inside each group. Safari reports no
-   * support for Ogg/Opus, so this also keeps it off the fallback entirely.
-   */
-  private orderSources(sources: AudioSource[]): AudioSource[] {
-    if (this.canPlay.size === 0 && typeof document !== 'undefined') {
-      const probe = document.createElement('audio');
-      this.canPlay.set('aac', probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') !== '');
-      this.canPlay.set('opus', probe.canPlayType('audio/ogg; codecs="opus"') !== '');
-    }
-    const supported = sources.filter((source) => this.canPlay.get(source.format) !== false);
-    const unsupported = sources.filter((source) => this.canPlay.get(source.format) === false);
-    return [...supported, ...unsupported];
-  }
-
-  /**
-   * Resolves the first source that the browser can actually fetch and decode.
-   * Sources arrive in preference order (AAC first, Ogg as fallback), so a
-   * missing or unsupported file degrades to the next one instead of silence.
-   */
-  private async buffer(sources: AudioSource[]): Promise<AudioBuffer | null> {
-    if (sources.length === 0) return null;
-    const ordered = this.orderSources(sources);
-    const key = ordered.map((source) => source.src).join('|');
-    if (this.buffers.has(key)) return this.buffers.get(key) ?? null;
-    const existing = this.pending.get(key);
-    if (existing) return existing;
-
-    const task = (async () => {
-      const ctx = this.ctx;
-      if (!ctx) return null;
-      for (const source of ordered) {
-        try {
-          const res = await fetch(source.src);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.arrayBuffer();
-          const decoded = await ctx.decodeAudioData(data);
-          this.buffers.set(key, decoded);
-          return decoded;
-        } catch {
-          /* try the next format */
-        }
-      }
-      this.buffers.set(key, null);
+  private ambientElement(): HTMLAudioElement | null {
+    const track = ambientTrackById(this.ambientTrackId);
+    if (track.sources.length === 0) {
+      this.emit({ ambientAvailable: false });
       return null;
-    })();
-    this.pending.set(key, task);
-    try {
-      return await task;
-    } finally {
-      this.pending.delete(key);
     }
-  }
-
-  /** Plays one dhikr phrase, replacing whatever is playing. */
-  async playDhikr(dhikrId: DhikrId, rate: number, voiceSetId: string): Promise<boolean> {
-    const set = voiceSetById(voiceSetId);
-    const track = set.tracks[dhikrId];
-    if (!track) {
-      this.markMissing(dhikrId);
-      return false;
+    if (!this.ambientEl) {
+      const el = this.createElement(track.sources);
+      el.loop = true;
+      el.addEventListener('error', () => {
+        this.emit({ ambientAvailable: false, ambientPlaying: false });
+      });
+      el.addEventListener('playing', () => this.emit({ ambientPlaying: true, ambientAvailable: true }));
+      this.ambientEl = el;
     }
-    this.unlock();
-    if (!this.ctx) return false;
-    const decoded = await this.buffer(track.sources);
-    if (!decoded || !this.voiceBus || !this.ctx) {
-      this.markMissing(dhikrId);
-      return false;
-    }
-    this.stopVoice(0.02);
-    const now = this.ctx.currentTime + 0.01;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(1, now + 0.012);
-    const source = this.ctx.createBufferSource();
-    source.buffer = decoded;
-    source.playbackRate.value = Math.max(0.75, Math.min(1.6, rate));
-    source.connect(gain);
-    gain.connect(this.voiceBus);
-    source.onended = () => {
-      if (this.voiceSource === source) {
-        this.voiceSource = null;
-        this.voiceGain = null;
-        this.releaseDuck();
-      }
-    };
-    source.start(now);
-    this.voiceSource = source;
-    this.voiceGain = gain;
-    this.duckUnderVoice();
-    this.clearMissing(dhikrId);
-    return true;
-  }
-
-  /** Warms the buffers on the first gesture so the first tap is not late. */
-  preload(voiceSetId: string, ambientTrackId: string): void {
-    this.unlock();
-    if (!this.ctx) return;
-    const set = voiceSetById(voiceSetId);
-    for (const track of Object.values(set.tracks)) {
-      if (track) void this.buffer(track.sources);
-    }
-    const ambient = ambientTrackById(ambientTrackId);
-    if (ambient.sources.length > 0) void this.buffer(ambient.sources);
-  }
-
-  stopVoice(fade = 0.05): void {
-    const ctx = this.ctx;
-    const source = this.voiceSource;
-    const gain = this.voiceGain;
-    this.voiceSource = null;
-    this.voiceGain = null;
-    if (!ctx || !source) return;
-    const now = ctx.currentTime;
-    try {
-      if (gain) {
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + fade);
-      }
-      source.stop(now + fade + 0.01);
-    } catch {
-      /* already stopped */
-    }
-    this.releaseDuck();
-  }
-
-  private duckUnderVoice(): void {
-    if (!this.duck || !this.ctx) return;
-    this.duck.gain.setTargetAtTime(DUCK_LEVEL, this.ctx.currentTime, DUCK_IN);
-  }
-
-  private releaseDuck(): void {
-    if (!this.duck || !this.ctx) return;
-    this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, DUCK_OUT);
+    return this.ambientEl;
   }
 
   setAmbient(enabled: boolean, trackId: string): void {
+    this.ambientTrackId = trackId;
     this.ambientEnabled = enabled;
-    const track = ambientTrackById(trackId);
-    this.ambientSources = track.sources;
-    if (track.sources.length === 0) {
-      this.emit({ ambientAvailable: false, ambientPlaying: false });
-      this.stopAmbient();
-      return;
-    }
-    this.ambientWanted = enabled;
-    if (enabled) void this.startAmbient();
-    else this.stopAmbient();
-  }
-
-  private async startAmbient(): Promise<void> {
-    if (this.ambientSources.length === 0 || !this.ambientEnabled) return;
-    this.unlock();
-    if (!this.ctx) return;
-    if (this.ambientSource) return;
-    const decoded = await this.buffer(this.ambientSources);
-    if (!decoded || !this.ctx || !this.ambientBus || !this.ambientWanted) {
-      this.emit({ ambientAvailable: false, ambientPlaying: false });
-      return;
-    }
-    const now = this.ctx.currentTime;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(1, now + FADE_IN);
-    const source = this.ctx.createBufferSource();
-    source.buffer = decoded;
-    source.loop = true;
-    source.connect(gain);
-    gain.connect(this.ambientBus);
-    source.start(now);
-    this.ambientSource = source;
-    this.ambientGain = gain;
-    this.emit({ ambientAvailable: true, ambientPlaying: true });
-  }
-
-  stopAmbient(fade = FADE_OUT): void {
-    const ctx = this.ctx;
-    const source = this.ambientSource;
-    const gain = this.ambientGain;
-    this.ambientSource = null;
-    this.ambientGain = null;
-    this.emit({ ambientPlaying: false });
-    if (!ctx || !source) return;
-    const now = ctx.currentTime;
-    try {
-      if (gain) {
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + fade);
+    const el = this.ambientElement();
+    if (!el) return;
+    if (enabled) {
+      el.volume = this.muted ? 0 : this.ambientVolume;
+      const started = el.play();
+      if (started && typeof started.catch === 'function') {
+        started.catch((error: unknown) => {
+          this.emit({ lastError: error instanceof Error ? error.message : String(error) });
+        });
       }
-      source.stop(now + fade + 0.02);
-    } catch {
-      /* already stopped */
+    } else {
+      el.pause();
+      this.emit({ ambientPlaying: false });
     }
   }
 
-  /** Tab hidden: keep the room quiet. */
+  private duck(): void {
+    if (!this.ambientEl || !this.ambientEnabled) return;
+    this.ducked = true;
+    this.fadeAmbient(this.ambientVolume * DUCK_LEVEL, 180);
+  }
+
+  private unduck(): void {
+    if (!this.ambientEl || !this.ambientEnabled) return;
+    this.ducked = false;
+    this.fadeAmbient(this.ambientVolume, 900);
+  }
+
+  /** Volume fades via rAF; on iOS the volume setter is ignored, so it no-ops. */
+  private fadeAmbient(target: number, ms: number): void {
+    const el = this.ambientEl;
+    if (!el) return;
+    if (this.volumeSupported === false) return;
+    if (this.fadeFrame !== null) cancelAnimationFrame(this.fadeFrame);
+    const start = el.volume;
+    const startedAt = performance.now();
+    const step = () => {
+      const progress = Math.min(1, (performance.now() - startedAt) / ms);
+      el.volume = Math.max(0, Math.min(1, start + (target - start) * progress));
+      if (progress < 1) this.fadeFrame = requestAnimationFrame(step);
+      else this.fadeFrame = null;
+    };
+    this.fadeFrame = requestAnimationFrame(step);
+  }
+
   handleVisibility(hidden: boolean): void {
     if (hidden) {
-      if (this.ambientSource) {
-        this.stopAmbient(0.6);
-        this.ambientWanted = this.ambientEnabled;
+      for (const el of this.voiceEls.values()) {
+        try {
+          el.pause();
+        } catch {
+          /* ignore */
+        }
       }
-      this.stopVoice(0.08);
-    } else if (this.ambientEnabled && this.ambientWanted && !this.ambientSource) {
-      void this.startAmbient();
+      this.ambientEl?.pause();
+      this.emit({ nowPlaying: null, ambientPlaying: false });
+    } else if (this.ambientEnabled && this.ambientEl) {
+      const started = this.ambientEl.play();
+      if (started && typeof started.catch === 'function') started.catch(() => {});
     }
   }
 
   private markMissing(id: DhikrId): void {
     if (this.snapshot.missing.includes(id)) return;
     this.emit({ missing: [...this.snapshot.missing, id] });
-  }
-
-  private clearMissing(id: DhikrId): void {
-    if (!this.snapshot.missing.includes(id)) return;
-    this.emit({ missing: this.snapshot.missing.filter((m) => m !== id) });
   }
 }
 
