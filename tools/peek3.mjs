@@ -1,0 +1,24 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx = await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+await ctx.addInitScript(()=>{localStorage.setItem('tasbeeh.settings.v1',JSON.stringify({installDismissed:true}));localStorage.setItem('tasbeeh.session.v1',JSON.stringify({active:'subhanallah',counts:{},targets:{}}));});
+const page = await ctx.newPage();
+page.on('pageerror',e=>console.log('PAGEERROR',String(e).slice(0,300)));
+await page.goto('http://localhost:4173/athar/?debug',{waitUntil:'networkidle'});
+await page.waitForSelector('.bead-stage canvas',{timeout:20000});
+await page.waitForFunction(()=>typeof window.__atharProject==='function',null,{timeout:20000});
+await page.waitForTimeout(2200);
+console.log('c0', await page.locator('.medallion-count').first().innerText());
+const p = await page.evaluate(()=>window.__atharProject(0.1));
+console.log('pt', JSON.stringify(p));
+await page.touchscreen.tap(p.x,p.y);
+await page.waitForTimeout(400);
+console.log('c1', await page.locator('.medallion-count').first().innerText());
+const a = await page.evaluate(()=>window.__atharProject(0.02));
+const b = await page.evaluate(()=>window.__atharProject(0.02+2/36));
+console.log('ab', JSON.stringify(a), JSON.stringify(b));
+await page.mouse.move(a.x,a.y); await page.mouse.down();
+for (let i=1;i<=24;i++){await page.mouse.move(a.x+((b.x-a.x)*i)/24, a.y+((b.y-a.y)*i)/24); await page.waitForTimeout(16);}
+await page.mouse.up(); await page.waitForTimeout(500);
+console.log('c2', await page.locator('.medallion-count').first().innerText());
+await browser.close();

@@ -13,13 +13,10 @@ import {
   bottomU,
   curve,
   imamGeometry,
-  nearestSlot,
-  nearestU,
   sepGeometry,
   sepSlots,
   slotArcDistance,
   stringWarp,
-  wrapDelta,
 } from './necklace';
 
 interface Props {
@@ -116,7 +113,7 @@ interface DragState {
 }
 
 function Scene({ count, reduced, onAdvance }: Props) {
-  const { camera, gl, scene } = useThree();
+  const { camera, gl, scene, size: sizePx } = useThree();
   const beadsRef = useRef<THREE.InstancedMesh>(null);
   const sepsRef = useRef<THREE.InstancedMesh>(null);
   const haloRef = useRef<THREE.Sprite>(null);
@@ -139,7 +136,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
   const lastInput = useRef(0);
   const swipe = useRef(0);
 
-  const rig = useRef({ theta: 0.14, phi: 0.15, radius: 6.38, tTheta: 0.14, tPhi: 0.15, tRadius: 6.38 });
+  const rig = useRef({ theta: 0.14, phi: 0.15, radius: 3.45, tTheta: 0.1, tPhi: 0.1, tRadius: 3.45 });
   const rotate = useRef<{ id: number; x: number; y: number } | null>(null);
   const pinch = useRef<{ ids: number[]; start: number; radius: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -171,6 +168,33 @@ function Scene({ count, reduced, onAdvance }: Props) {
     return material;
   }, [stoneMap, stoneRoughness]);
 
+  // focus mode: one bead in front, the strand behind it
+  const heroRef = useRef<THREE.Mesh>(null);
+  const linkRef = useRef<THREE.Mesh>(null);
+  const trailRef = useRef<THREE.Group>(null);
+  const pxPerBead = useRef(60);
+  const SHOW_STRAND = false; // the strand is off by request; the ghost trail carries the object
+  const trailMat = useRef<THREE.MeshStandardMaterial[]>([]);
+  const heroHalo = useRef<THREE.Sprite>(null);
+  const heroMotion = useRef({ x: 0, v: 0, tx: 0, ty: 0, ox: 0, oy: 0 });
+  const uvOffsets = useRef<Float32Array>(new Float32Array(beadSlots.length * 2));
+  // the focused bead gets its own, coarser stone so the banding reads at full size
+  const heroStone = useMemo(() => malachiteMaps(9, 512, true), []);
+  const heroMap = heroStone.map;
+  const heroRoughness = heroStone.roughnessMap;
+  const heroMaterial = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        map: heroMap,
+        roughnessMap: heroRoughness,
+        roughness: 1,
+        metalness: 0.34,
+        envMapIntensity: 1.35,
+      }),
+    [heroMap, heroRoughness],
+  );
+
   // every bead samples a different patch of the stone, so no two look alike
   useEffect(() => {
     const mesh = beadsRef.current;
@@ -180,6 +204,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
       offsets[k * 2] = Math.random();
       offsets[k * 2 + 1] = Math.random();
     });
+    uvOffsets.current = offsets;
     mesh.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(offsets, 2));
   }, []);
 
@@ -263,18 +288,6 @@ function Scene({ count, reduced, onAdvance }: Props) {
   useEffect(() => {
     const el = gl.domElement;
 
-    const toWorld = (clientX: number, clientY: number): THREE.Vector3 | null => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return null;
-      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, camera);
-      if (!raycaster.ray.intersectPlane(plane, hitPoint)) return null;
-      // the necklace lives inside a moved and tilted group: test in its local space
-      const group = groupRef.current;
-      if (group) group.worldToLocal(hitPoint);
-      return hitPoint;
-    };
-
     const onDown = (event: PointerEvent) => {
       lastInput.current = performance.now();
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -292,29 +305,21 @@ function Scene({ count, reduced, onAdvance }: Props) {
       }
       if (pointers.current.size > 2) return;
 
-      const world = toWorld(event.clientX, event.clientY);
-      if (!world) return;
-      const near = nearestU(world.x, world.y);
-
-      if (near.dist < 0.5) {
-        const bead = nearestSlot(near.u);
-        drag.current = {
-          pointerId: event.pointerId,
-          bead,
-          lastU: near.u,
-          travel: 0,
-          counted: 0,
-          moved: false,
-          startedAt: performance.now(),
-          startX: event.clientX,
-          startY: event.clientY,
-        };
-        pressTarget.current[bead] = 1;
-        rotate.current = null;
-      } else {
-        rotate.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        drag.current = null;
-      }
+      // in focus mode the big bead is the target: a press anywhere on the stage grabs it
+      const bead = beadSlots[activeRef.current]?.index ?? 0;
+      drag.current = {
+        pointerId: event.pointerId,
+        bead,
+        lastU: 0,
+        travel: 0,
+        counted: 0,
+        moved: false,
+        startedAt: performance.now(),
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+      pressTarget.current[bead] = 1;
+      rotate.current = null;
     };
 
     const onMove = (event: PointerEvent) => {
@@ -327,34 +332,23 @@ function Scene({ count, reduced, onAdvance }: Props) {
         const [a, b] = [...pointers.current.values()];
         const dist = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinch.current.start > 0) {
-          rig.current.tRadius = clamp(pinch.current.radius * (pinch.current.start / Math.max(1, dist)), 5.9, 9.6);
+          rig.current.tRadius = clamp(pinch.current.radius * (pinch.current.start / Math.max(1, dist)), 3.6, 6.4);
         }
         return;
       }
 
       const current = drag.current;
       if (current && event.pointerId === current.pointerId) {
-        // a clearly vertical swipe belongs to the page, not to the string
         const dx = event.clientX - current.startX;
         const dy = event.clientY - current.startY;
-        if (event.pointerType !== 'mouse' && Math.abs(current.travel) < SPACING * 2 && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+        // a clearly vertical swipe belongs to the page, not to the bead
+        if (event.pointerType !== 'mouse' && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.5) {
           pressTarget.current[current.bead] = 0;
           drag.current = null;
           return;
         }
-        const world = toWorld(event.clientX, event.clientY);
-        if (!world) return;
-        const near = nearestU(world.x, world.y);
-        if (near.dist > 0.5) {
-          // the finger left the string: this is not a bead being pulled
-          current.lastU = near.u;
-          return;
-        }
-        const delta = wrapDelta(near.u - current.lastU);
-        current.lastU = near.u;
-        if (Math.abs(delta) > SPACING * 3) return; // a jump, not a pull
-        current.travel += delta;
-
+        // one bead of on-screen spacing per neighbour, measured from the projected strand
+        current.travel = (dx / Math.max(16, pxPerBead.current)) * SPACING;
         if (Math.abs(current.travel) > SPACING * 0.28) current.moved = true;
 
         const steps = Math.floor(Math.abs(current.travel) / SPACING + 0.12);
@@ -400,7 +394,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       lastInput.current = performance.now();
-      rig.current.tRadius = clamp(rig.current.tRadius + event.deltaY * 0.0022, 5.9, 9.6);
+      rig.current.tRadius = clamp(rig.current.tRadius + event.deltaY * 0.0022, 3.6, 6.4);
     };
 
     el.addEventListener('pointerdown', onDown);
@@ -553,6 +547,72 @@ function Scene({ count, reduced, onAdvance }: Props) {
       pos.needsUpdate = true;
     }
 
+    // focus bead: follows the finger, springs back, and swaps stone as the count advances
+    const motion = heroMotion.current;
+    const heroTarget = drag.current ? clamp(drag.current.travel / SPACING, -0.55, 0.55) : 0;
+    motion.v += ((heroTarget * 0.6 - motion.x) * 150 - motion.v * 17) * dt;
+    motion.x += motion.v * dt;
+    if (heroRef.current) {
+      heroRef.current.position.x = motion.x;
+      heroRef.current.rotation.z = -motion.x * 0.16;
+      heroRef.current.rotation.y = motion.x * 0.1;
+    }
+    if (heroHalo.current) heroHalo.current.position.x = motion.x;
+
+    // the cord runs from the bead in your hand back into the strand
+    if (linkRef.current && heroRef.current && groupRef.current) {
+      const anchor = groupRef.current.localToWorld(vec.set(bottom.x, bottom.y - 0.2, bottom.z));
+      const start = heroRef.current.position.clone();
+      start.y -= 0.42;
+      const mid = start.clone().add(anchor).multiplyScalar(0.5);
+      const dir = anchor.clone().sub(start);
+      const length = dir.length();
+      linkRef.current.position.copy(mid);
+      linkRef.current.quaternion.setFromUnitVectors(up, dir.normalize());
+      linkRef.current.scale.set(1, length, 1);
+
+      // translucent motion trail: the strand dissolving behind the bead
+      const trail = trailRef.current;
+      if (trail) {
+        const stretch = current ? Math.min(1, Math.abs(current.travel) / (SPACING * 2) + 0.25) : 0;
+        const count = trail.children.length;
+        for (let i = 0; i < count; i += 1) {
+          const t = (i + 1) / count;
+          const child = trail.children[i] as THREE.Mesh;
+          const reach = 1.5 + stretch * 1.0;
+          child.position.set(
+            start.x - 0.34 - t * reach,
+            start.y - 0.02 + t * 0.34 - t * t * 0.18,
+            start.z - 0.35 - t * 0.5,
+          );
+          child.scale.setScalar(0.155 - t * 0.05);
+          const mat = trailMat.current[i];
+          if (mat) mat.opacity = (1 - t * 0.75) * (0.42 + stretch * 0.2);
+        }
+      }
+    }
+
+    if (groupRef.current && beadSlots.length > 2) {
+      const g = groupRef.current;
+      const uA = (beadSlots[0].u + 0.5) % 1;
+      const uB = (beadSlots[1].u + 0.5) % 1;
+      const pa = g.localToWorld(curve.getPointAt(uA, vec).clone()).project(camera);
+      const pb = g.localToWorld(curve.getPointAt(uB, vec).clone()).project(camera);
+      const dxpx = ((pa.x - pb.x) * sizePx.width) / 2;
+      const dypx = ((pa.y - pb.y) * sizePx.height) / 2;
+      const dist = Math.hypot(dxpx, dypx);
+      if (Number.isFinite(dist) && dist > 2) {
+        pxPerBead.current += (Math.min(120, Math.max(26, dist)) - pxPerBead.current) * Math.min(1, dt * 4);
+      }
+    }
+
+    const activeBeadIndex = activeRef.current;
+    const targetU = uvOffsets.current[activeBeadIndex * 2] ?? 0;
+    const targetV = uvOffsets.current[activeBeadIndex * 2 + 1] ?? 0;
+    motion.ox += (targetU - motion.ox) * Math.min(1, dt * 5);
+    motion.oy += (targetV - motion.oy) * Math.min(1, dt * 5);
+    heroMap.offset.set(motion.ox, motion.oy);
+
     const beads = beadsRef.current;
     const activeIndex = beadSlots[activeRef.current]?.index ?? -1;
     if (beads) {
@@ -622,13 +682,17 @@ function Scene({ count, reduced, onAdvance }: Props) {
   );
 
   return (
-    <group ref={groupRef}>
+    <>
+      <fog attach="fog" args={['#0b0b0b', 6.6, 13]} />
       <ambientLight intensity={0.3} />
       <directionalLight position={[3.4, 5, 4.2]} intensity={1.9} color="#fffaf0" />
       <directionalLight position={[-4.2, -1.8, 2.4]} intensity={0.5} color="#9fd6bb" />
       <pointLight position={[0, 0.5, 4.2]} intensity={0.9} color="#fff2d2" distance={11} />
       <pointLight position={[2.6, 3.4, 5.2]} intensity={14} decay={2} color="#ffffff" />
       <pointLight position={[-3, -1.4, -3.6]} intensity={7} decay={2} color="#e8c878" />
+      <pointLight position={[0, 1.6, -1.2]} intensity={9} decay={2} color="#fff4e2" />
+
+      <group ref={groupRef} visible={SHOW_STRAND} position={[0, 0.62, -2.15]} scale={0.74} rotation={[-0.12, 0, 0]}>
 
       <mesh geometry={tubeGeo}>
         <meshStandardMaterial color="#2b2419" roughness={0.85} metalness={0.05} />
@@ -644,7 +708,7 @@ function Scene({ count, reduced, onAdvance }: Props) {
         <meshStandardMaterial color="#8e8d86" roughness={0.34} metalness={0.9} envMapIntensity={0.85} />
       </instancedMesh>
 
-      <group ref={tasselRef} position={[bottom.x, bottom.y - 0.1, bottom.z]}>
+      <group ref={tasselRef} visible={SHOW_STRAND} position={[bottom.x, bottom.y - 0.1, bottom.z]}>
         <mesh position={[0, -0.16, 0]} scale={[1.05, 1.05, 1.05]}>
           <primitive object={imamGeometry} attach="geometry" />
           <meshStandardMaterial color="#9c9a92" roughness={0.28} metalness={0.95} envMapIntensity={1.1} />
@@ -671,16 +735,56 @@ function Scene({ count, reduced, onAdvance }: Props) {
         ))}
       </group>
 
-      <sprite ref={haloRef} scale={[0.92, 0.92, 0.92]}>
+      <sprite ref={haloRef} visible={SHOW_STRAND} scale={[0.46, 0.46, 0.46]}>
         <spriteMaterial
           map={glow}
           transparent
-          opacity={0.5}
+          opacity={0.32}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
         />
       </sprite>
-    </group>
+      </group>
+
+      {/* the bead in your hand: one stone, close to the camera */}
+      <sprite ref={heroHalo} position={[0, -0.42, 0.85]} scale={[2.6, 2.6, 2.6]}>
+        <spriteMaterial
+          map={glow}
+          transparent
+          opacity={0.32}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </sprite>
+      <mesh ref={heroRef} position={[0, 0, 1.2]}>
+        <sphereGeometry args={[0.42, 48, 36]} />
+        <primitive object={heroMaterial} attach="material" />
+      </mesh>
+      <mesh ref={linkRef} visible={SHOW_STRAND}>
+        <cylinderGeometry args={[0.03, 0.03, 1, 8]} />
+        <meshStandardMaterial color="#332b1e" roughness={0.8} metalness={0.05} />
+      </mesh>
+      <group ref={trailRef}>
+        {Array.from({ length: 4 }).map((_, i) => (
+          <mesh key={`trail-${i}`}>
+            <sphereGeometry args={[1, 14, 10]} />
+            <meshStandardMaterial
+              ref={(m) => {
+                if (m) trailMat.current[i] = m as THREE.MeshStandardMaterial;
+              }}
+              color="#1f6b47"
+              emissive="#0b2e1e"
+              emissiveIntensity={0.35}
+              roughness={0.35}
+              metalness={0.1}
+              transparent
+              opacity={0.3}
+              depthWrite={false}
+            />
+          </mesh>
+        ))}
+      </group>
+    </>
   );
 }
 

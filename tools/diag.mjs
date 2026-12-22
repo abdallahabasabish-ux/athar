@@ -1,0 +1,15 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx = await browser.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1});
+await ctx.addInitScript(()=>{localStorage.setItem('tasbeeh.settings.v1',JSON.stringify({installDismissed:true}));});
+const page = await ctx.newPage();
+await page.goto('http://localhost:4173/athar/?debug',{waitUntil:'networkidle'});
+await page.waitForTimeout(2500);
+const box = await page.locator('.bead-stage canvas').boundingBox();
+const st = await page.locator('.stage').boundingBox();
+console.log('canvas', JSON.stringify(box), 'stage', JSON.stringify(st));
+console.log('bg', await page.evaluate(()=>{const c=document.querySelector('.bead-stage canvas'); const s=getComputedStyle(c.parentElement); return {parentBg:s.backgroundColor, shadow:s.boxShadow};}));
+await page.addStyleTag({content:'.bead-stage canvas{visibility:hidden !important}'});
+await page.waitForTimeout(300);
+await page.screenshot({path:'screenshots/diag-nocanvas.png'});
+await browser.close();

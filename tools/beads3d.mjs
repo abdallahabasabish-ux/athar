@@ -27,24 +27,26 @@ async function shoot(name, width, height, mobile) {
   await page.waitForFunction(() => typeof window.__atharProject === 'function', null, { timeout: 20000 });
   await page.waitForTimeout(2200);
 
-  const counter = async () => Number((await page.locator('.counter').first().innerText()).trim());
+  const counter = async () => Number((await page.locator('.medallion-count').first().innerText()).trim());
+
+  if (mobile) await page.screenshot({ path: 'screenshots/necklace-mobile-clean.png' });
 
   if (mobile) {
     // single tap on a bead
     const before = await counter();
-    const p = await page.evaluate(() => window.__atharProject(0.1));
+    const box = await page.locator('.bead-stage canvas').boundingBox();
+    const p = { x: box.x + box.width / 2, y: box.y + box.height * 0.62 };
     await page.touchscreen.tap(p.x, p.y);
     await page.waitForTimeout(400);
     out.tapDelta = (await counter()) - before;
 
     // drag along the loop, should advance exactly two beads
     const a = await page.evaluate(() => window.__atharProject(0.02));
-    const b = await page.evaluate(() => window.__atharProject(0.02 + 2 / 36));
     const before2 = await counter();
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     for (let i = 1; i <= 24; i += 1) {
-      await page.mouse.move(a.x + ((b.x - a.x) * i) / 24, a.y + ((b.y - a.y) * i) / 24);
+      await page.mouse.move(a.x - (60 * i) / 24, a.y);
       await page.waitForTimeout(16);
     }
     await page.mouse.up();
@@ -53,7 +55,7 @@ async function shoot(name, width, height, mobile) {
 
     // five rapid taps
     const before3 = await counter();
-    const q = await page.evaluate(() => window.__atharProject(0.2));
+    const q = { x: box.x + box.width / 2, y: box.y + box.height * 0.66 };
     for (let i = 0; i < 5; i += 1) {
       await page.touchscreen.tap(q.x, q.y);
       await page.waitForTimeout(70);

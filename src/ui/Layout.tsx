@@ -28,7 +28,7 @@ export default function Layout({
       <div className="app-bg" />
       <div className="pattern" />
 
-      <header className="header">
+      <header className={`header${route === 'home' ? ' is-home' : ''}`}>
         <button className="brand" onClick={() => go('home')} aria-label="أثر — الرئيسية">
           <img className="brand-mark" src={asset('/icons/icon-192.png')} alt="" />
           <span>

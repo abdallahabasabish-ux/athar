@@ -1,0 +1,14 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx = await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+await ctx.addInitScript(()=>{localStorage.setItem('tasbeeh.settings.v1',JSON.stringify({installDismissed:true}));});
+const page = await ctx.newPage();
+page.on('pageerror',e=>console.log('PAGEERROR',String(e).slice(0,400)));
+page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text().slice(0,300));});
+await page.goto('http://localhost:4173/athar/?debug',{waitUntil:'networkidle'});
+await page.waitForTimeout(3000);
+console.log('html snippet:', (await page.locator('.hero').first().innerHTML()).slice(0,300));
+console.log('count text:', await page.locator('.medallion-count').count());
+await page.screenshot({path:'screenshots/peek.png', fullPage:true});
+console.log('h', await page.evaluate(()=>document.documentElement.scrollHeight), 'w', await page.evaluate(()=>document.documentElement.scrollWidth));
+await browser.close();
