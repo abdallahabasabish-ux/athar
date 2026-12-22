@@ -9,6 +9,7 @@ import { clearSettings } from '../storage/settings';
 import Icon from '../ui/Icon';
 import Modal from '../ui/Modal';
 import { useSettings } from '../ui/SettingsProvider';
+import { quality, TIER_LABELS } from '../three/quality';
 import { useOnline, useStandalone } from '../ui/hooks';
 import { Row, Segmented, Slider, Switch } from '../ui/Controls';
 
@@ -16,6 +17,7 @@ export default function Settings() {
   const { settings, update, resetSettings } = useSettings();
   const { active } = useTasbeeh();
   const audio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
+  const tier = useSyncExternalStore(quality.subscribe, quality.get, quality.get);
   const online = useOnline();
   const standalone = useStandalone();
   const [confirmReset, setConfirmReset] = useState(false);
@@ -123,6 +125,21 @@ export default function Settings() {
           <button className="icon-btn" onClick={() => void runProbe()} disabled={probing}>
             <Icon name="play" size={15} /> {probing ? 'جارٍ الاختبار…' : 'اختبر'}
           </button>
+        </Row>
+        <Row
+          label="جودة تلقائية"
+          description={`تقيس سرعة الرسم أول ثانية وتنزل بمستوى واحد لو الجهاز بطيء. المستوى الحالي: ${TIER_LABELS[tier]} (${tier}).${
+            probe ? ` · نتيجة اختبار الصوت: ${probe.ok}/${probe.total}` : ''
+          }`}
+        >
+          <Switch
+            checked={settings.autoQuality}
+            onChange={(value) => {
+              update({ autoQuality: value });
+              quality.reset();
+            }}
+            label="جودة تلقائية"
+          />
         </Row>
       </section>
 

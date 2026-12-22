@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { useSyncExternalStore } from 'react';
+import { useSettings } from '../ui/SettingsProvider';
 import * as THREE from 'three';
 import { malachiteMaps } from './malachite';
+import { quality } from './quality';
 import {
   BEAD_RADIUS,
   SLOTS,
@@ -182,28 +185,54 @@ function Scene({ count, reduced, onAdvance }: Props) {
 
   // the string is one tube whose vertices are re-warped while a bead is pulled,
   // so it visibly bends toward the bead and springs back with it
-  const tubeGeo = useMemo(() => new THREE.TubeGeometry(curve, 300, 0.017, 6, true), []);
-  const tubeBase = useMemo(() => {
-    const pos = tubeGeo.attributes.position as THREE.BufferAttribute;
-    const count = pos.count;
-    const base = new Float32Array(count * 3);
-    const us = new Float32Array(count);
-    const ring = 7; // radialSegments + 1
-    const tmp = new THREE.Vector3();
-    for (let v = 0; v < count; v += 1) {
-      const u = Math.floor(v / ring) / 300;
-      us[v] = u;
-      curve.getPointAt(u, tmp);
-      base[v * 3] = pos.getX(v) - tmp.x;
-      base[v * 3 + 1] = pos.getY(v) - tmp.y;
-      base[v * 3 + 2] = pos.getZ(v) - tmp.z;
-    }
-    return { base, us, ring };
-  }, [tubeGeo]);
+  const makeTube = useMemo(
+    () => (segments: number) => {
+      const geometry = new THREE.TubeGeometry(curve, segments, 0.017, 6, true);
+      const pos = geometry.attributes.position as THREE.BufferAttribute;
+      const count = pos.count;
+      const base = new Float32Array(count * 3);
+      const us = new Float32Array(count);
+      const ring = 7; // radialSegments + 1
+      const tmp = new THREE.Vector3();
+      for (let v = 0; v < count; v += 1) {
+        const u = Math.floor(v / ring) / segments;
+        us[v] = u;
+        curve.getPointAt(u, tmp);
+        base[v * 3] = pos.getX(v) - tmp.x;
+        base[v * 3 + 1] = pos.getY(v) - tmp.y;
+        base[v * 3 + 2] = pos.getZ(v) - tmp.z;
+      }
+      return { geometry, base, us };
+    },
+    [],
+  );
+  const tubeFull = useMemo(() => makeTube(300), [makeTube]);
+  const tubeLight = useMemo(() => makeTube(110), [makeTube]);
+  const tier = useSyncExternalStore(quality.subscribe, quality.get, quality.get);
+  const tube = tier >= 3 ? tubeLight : tubeFull;
+  const tubeGeo = tube.geometry;
+  const tubeBase = tube;
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const plane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
+
+  const { settings } = useSettings();
+
+  // degrade instead of stuttering: measure, then step down one tier at a time
+  const perf = useRef({ frames: 0, time: 0, settled: false });
+
+  useEffect(() => {
+    if (tier >= 1) gl.setPixelRatio(1);
+  }, [gl, tier]);
+
+  useEffect(() => {
+    if (tier >= 2) {
+      stoneMaterial.roughnessMap = null;
+      stoneMaterial.roughness = 0.16;
+      stoneMaterial.needsUpdate = true;
+    }
+  }, [stoneMaterial, tier]);
 
   useEffect(() => {
     const env = studioEnvironment(gl);
@@ -415,6 +444,21 @@ function Scene({ count, reduced, onAdvance }: Props) {
       dt = 1 / 30;
     }
     started.current = true;
+
+    if (!MANUAL && settings.autoQuality && tier < 3 && !perf.current.settled) {
+      perf.current.frames += 1;
+      if (perf.current.frames > 40) {
+        perf.current.time += delta;
+        if (perf.current.time >= 1) {
+          const measured = perf.current.time / (perf.current.frames - 40);
+          perf.current.frames = 0;
+          perf.current.time = 0;
+          if (measured > 1 / 30) quality.set((tier + 1) as 1 | 2 | 3);
+          else perf.current.settled = true;
+        }
+      }
+    }
+
     simTime.current += dt;
     const time = simTime.current;
 
