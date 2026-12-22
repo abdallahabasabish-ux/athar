@@ -1,18 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { audioEngine } from '../audio/engine';
 import { useTasbeeh } from '../counter/SessionProvider';
 import { DHIKR, TARGET_PRESETS, dhikrById } from '../data/dhikr';
 import { useSummary } from '../stats/useStats';
+import ProgressRing from '../ui/ProgressRing';
 import Icon from '../ui/Icon';
 import Modal from '../ui/Modal';
 import { useSettings } from '../ui/SettingsProvider';
 import { useReducedMotion, type Route } from '../ui/hooks';
-import SingleBead from '../beads/SingleBead';
+import SphereStage from '../three/SphereStage';
 
 export default function Home({ go }: { go: (route: Route) => void }) {
   const {
     active,
     count,
     target,
+    progress,
+    rate,
+    tap,
     undo,
     reset,
     startNewSession,
@@ -21,17 +26,45 @@ export default function Home({ go }: { go: (route: Route) => void }) {
     canUndo,
     completion,
     dismissCompletion,
-    advance,
   } = useTasbeeh();
   const { settings, update } = useSettings();
   const { summary } = useSummary();
   const reduced = useReducedMotion();
+  const audio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
 
+  const [milestone, setMilestone] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
 
   const dhikr = dhikrById(active);
+  const voiceMissing = audio.missing.includes(active);
+
+  useEffect(() => {
+    if (completion) setMilestone((value) => value + 1);
+  }, [completion]);
+
+  // The hint under the counter promises "مسافة أو Enter من الكيبورد". The keys only
+  // worked while the sphere button itself had focus, so from a fresh page they did
+  // nothing. This binds them to the whole page, and steps aside for form fields,
+  // focused buttons (which handle their own Space/Enter) and open dialogs.
+  const tapRef = useRef(tap);
+  tapRef.current = tap;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (el?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], .completion')) return;
+      event.preventDefault();
+      tapRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const applyCustom = () => {
     const value = Number(customValue);
@@ -44,133 +77,60 @@ export default function Home({ go }: { go: (route: Route) => void }) {
 
   return (
     <div className="home">
-      <section className="hero night">
-        <div className="night-layer" aria-hidden="true">
-          <svg className="moon" viewBox="0 0 100 100" aria-hidden="true">
-            <defs>
-              <mask id="moon-cut">
-                <rect width="100" height="100" fill="#fff" />
-                <circle cx="68" cy="38" r="38" fill="#000" />
-              </mask>
-              <radialGradient id="moon-grad" cx="38%" cy="34%" r="72%">
-                <stop offset="0%" stopColor="#fffbe8" />
-                <stop offset="55%" stopColor="#f3dfa4" />
-                <stop offset="100%" stopColor="#d9b45c" />
-              </radialGradient>
-            </defs>
-            <circle cx="50" cy="50" r="42" fill="url(#moon-grad)" mask="url(#moon-cut)" />
-          </svg>
-          <div className="stars" />
-          <svg className="skyline" viewBox="0 0 800 260" preserveAspectRatio="none" aria-hidden="true">
-            <g className="sky-far">
-              <path d="M0 260 V196 h34 v-40 h8 v-12 l4 -8 4 8 v12 h8 v40 h44 v-56 q0 -14 10 -22 q-8 -10 -8 -20 q0 -12 12 -12 t12 12 q0 10 -8 20 q10 8 10 22 v56 h40 v-30 q40 -46 84 -46 t84 46 v30 h40 v-56 q0 -14 10 -22 q-8 -10 -8 -20 q0 -12 12 -12 t12 12 q0 10 -8 20 q10 8 10 22 v56 h44 v-40 h8 v-12 l4 -8 4 8 v12 h8 v40 h34 v-24 q34 -40 72 -40 t72 40 v24 h40 V260 Z" />
-            </g>
-            <g className="sky-near">
-              <path d="M0 260 V214 h40 v-30 q0 -12 8 -18 q-6 -8 -6 -16 q0 -10 10 -10 t10 10 q0 8 -6 16 q8 6 8 18 v30 h30 v-18 q34 -40 74 -40 t74 40 v18 h36 v-44 q0 -12 9 -19 q-7 -9 -7 -18 q0 -11 11 -11 t11 11 q0 9 -7 18 q9 7 9 19 v44 h32 v-26 q38 -44 82 -44 t82 44 v26 h34 v-44 q0 -12 9 -19 q-7 -9 -7 -18 q0 -11 11 -11 t11 11 q0 9 -7 18 q9 7 9 19 v44 h36 v-18 q34 -40 74 -40 t74 40 v18 h30 v-30 q0 -12 8 -18 q-6 -8 -6 -16 q0 -10 10 -10 t10 10 q0 8 -6 16 q8 6 8 18 v30 h40 V260 Z" />
-            </g>
-            <g className="sky-rim">
-              <path d="M108 170 q0 -30 36 -30 t36 30" />
-              <path d="M300 150 q0 -34 44 -34 t44 34" />
-              <path d="M590 156 q0 -30 38 -30 t38 30" />
-            </g>
-            <g className="sky-lights">
-              <rect x="120" y="200" width="7" height="12" rx="3" />
-              <rect x="152" y="200" width="7" height="12" rx="3" />
-              <rect x="316" y="212" width="7" height="12" rx="3" />
-              <rect x="366" y="212" width="7" height="12" rx="3" />
-              <rect x="418" y="212" width="7" height="12" rx="3" />
-              <rect x="468" y="212" width="7" height="12" rx="3" />
-              <rect x="602" y="206" width="7" height="12" rx="3" />
-              <rect x="650" y="206" width="7" height="12" rx="3" />
-              <rect x="700" y="200" width="6" height="10" rx="3" />
-              <rect x="40" y="204" width="6" height="10" rx="3" />
-              <rect x="250" y="196" width="6" height="10" rx="3" />
-              <rect x="540" y="196" width="6" height="10" rx="3" />
-              <rect x="758" y="206" width="6" height="10" rx="3" />
-            </g>
-          </svg>
-          <div className="floor" />
-        </div>
-
-        <header className="crest">
-          <button className="crest-btn" onClick={() => go('settings')} aria-label="الإعدادات">
-            <Icon name="settings" size={19} />
-          </button>
-          <div className="crest-title">
-            <b>أثر</b>
-            <span>ذكر يريح قلبك</span>
-          </div>
-          <button className="crest-btn" onClick={() => go('stats')} aria-label="إحصائياتي">
-            <Icon name="chart" size={19} />
-          </button>
-        </header>
-
-        <div className="medallion">
-          <svg viewBox="0 0 200 200" className="medallion-ring" aria-hidden="true">
-            <circle cx="100" cy="100" r="84" className="ring-track" />
-            <circle
-              cx="100"
-              cy="100"
-              r="84"
-              className="ring-progress"
-              style={{ strokeDasharray: `${Math.max(4, Math.min(1, count / target) * 527)} 527` }}
-            />
-          </svg>
-          <div className="medallion-inner">
-            <div className="medallion-count num" aria-live="polite" aria-atomic="true">
-              {count}
-            </div>
-            <div className="medallion-target num">من {target}</div>
-          </div>
-        </div>
-
-        <button className="dhikr-line" onClick={() => go('dhikr')} aria-label="تغيير الذكر">
-          <span>{dhikr.text}</span>
+      <section className="hero">
+        <button className="dhikr-pill" onClick={() => go('dhikr')} aria-label="تغيير الذكر">
+          <span className="dhikr-text">{dhikr.text}</span>
+          <Icon name="chevron" size={16} />
         </button>
 
         <div className="stage">
           <div className="stage-glow" />
-          <SingleBead count={count} reduced={reduced} onAdvance={advance} />
+          <ProgressRing progress={progress} />
+          <SphereStage tapSignal={count} milestone={milestone} reduced={reduced} />
+          <button
+            className="tap-target"
+            onClick={tap}
+            aria-label={`تسبيح ${dhikr.latin} — اضغط أو اضغط مفتاح المسافة`}
+          />
+          {count > 0 && !reduced ? <span className="pulse" key={count} /> : null}
         </div>
 
-        <div className="pills">
-          <button className="pill" onClick={() => setConfirmReset(true)} disabled={count === 0}>
-            <Icon name="reset" size={16} />
-            <span>إعادة</span>
+        <div className="counter-block">
+          <div className="counter num" aria-live="polite" aria-atomic="true">
+            {count}
+          </div>
+          <div className="counter-meta">
+            <span className="num">الهدف {target}</span>
+            <span aria-hidden="true">·</span>
+            <span className="num">المتبقي {Math.max(0, target - count)}</span>
+            {settings.speedRamp && rate > 1.03 ? (
+              <span className="rate-chip num" title="سرعة القراءة تتبع سرعة ضغطك">
+                <Icon name="play" size={11} /> {rate.toFixed(2)}×
+              </span>
+            ) : null}
+          </div>
+          <p className="hint">
+            {voiceMissing && settings.sound
+              ? 'لا يوجد تسجيل لهذا الذكر بعد — العدّ والاهتزاز يعملان.'
+              : 'اضغط الكرة للتسبيح · مسافة أو Enter من الكيبورد'}
+          </p>
+        </div>
+
+        <div className="quick-actions">
+          <button className="icon-btn" onClick={undo} disabled={!canUndo}>
+            <Icon name="undo" size={17} /> تراجع
           </button>
-          <button className="pill" onClick={() => setCustomOpen(true)}>
-            <Icon name="sparkle" size={16} />
-            <span>
-              الهدف <b className="num">{target}</b>
-            </span>
-          </button>
-          <button className="pill" onClick={undo} disabled={!canUndo}>
-            <Icon name="undo" size={16} />
-            <span>تراجع</span>
+          <button className="icon-btn" onClick={() => setConfirmReset(true)} disabled={count === 0}>
+            <Icon name="reset" size={17} /> تصفير
           </button>
           <button
-            className={`pill ${settings.sound ? 'on' : ''}`}
+            className={`icon-btn ${settings.sound ? 'gold' : ''}`}
             onClick={() => update({ sound: !settings.sound })}
             aria-pressed={settings.sound}
           >
-            <Icon name={settings.sound ? 'sound' : 'mute'} size={16} />
-            <span>{settings.sound ? 'الصوت' : 'صامت'}</span>
+            <Icon name={settings.sound ? 'sound' : 'mute'} size={17} />
+            {settings.sound ? 'الصوت' : 'صامت'}
           </button>
-        </div>
-
-        <div className="stat-bar">
-          <div className="stat">
-            <b className="num">{summary.today}</b>
-            <span>نشاط اليوم</span>
-          </div>
-          <div className="stat">
-            <b className="num">{summary.lifetime}</b>
-            <span>المجموع الكلي</span>
-          </div>
-          <div className="stat">
-            <b className="num">{summary.streak}</b>
-            <span>السلسلة</span>
-          </div>
         </div>
 
         <div className="targets" role="group" aria-label="هدف الجلسة">
@@ -184,6 +144,21 @@ export default function Home({ go }: { go: (route: Route) => void }) {
               {preset}
             </button>
           ))}
+          <button className="chip" onClick={() => setCustomOpen(true)}>
+            مخصص
+          </button>
+        </div>
+
+        <div className="today-row">
+          <span>
+            اليوم <b className="num">{summary.today}</b>
+          </span>
+          <span>
+            الإجمالي <b className="num">{summary.lifetime}</b>
+          </span>
+          <span>
+            السلسلة <b className="num">{summary.streak}</b> يوم
+          </span>
         </div>
       </section>
 

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import Icon from './Icon';
 import { useOnline, useStandalone, type Route } from './hooks';
-import { asset } from '../lib/base';
 
 const NAV: { route: Route; label: string; icon: 'home' | 'beads' | 'chart' | 'settings' }[] = [
   { route: 'home', label: 'الرئيسية', icon: 'home' },
@@ -28,9 +27,9 @@ export default function Layout({
       <div className="app-bg" />
       <div className="pattern" />
 
-      <header className={`header${route === 'home' ? ' is-home' : ''}`}>
+      <header className="header">
         <button className="brand" onClick={() => go('home')} aria-label="أثر — الرئيسية">
-          <img className="brand-mark" src={asset('/icons/icon-192.png')} alt="" />
+          <img className="brand-mark" src={import.meta.env.BASE_URL + "icons/icon-192.png"} alt="" />
           <span>
             <span className="brand-name">أثر</span>
             <span className="brand-sub" style={{ display: 'block' }}>

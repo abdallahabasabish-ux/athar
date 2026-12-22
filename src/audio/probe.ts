@@ -1,4 +1,3 @@
-import { asset } from '../lib/base';
 import { AMBIENT_TRACKS, VOICE_SETS, type AudioSource } from './manifest';
 
 export interface ProbeResult {
@@ -43,7 +42,7 @@ export async function probeAudio(): Promise<ProbeResult> {
     let played = false;
     for (const source of entry.sources) {
       try {
-        const response = await fetch(asset(source.src));
+        const response = await fetch(source.src);
         if (!response.ok) continue;
         await ctx.decodeAudioData(await response.arrayBuffer());
         formats.push(source.format);

@@ -11,8 +11,8 @@ export interface Settings {
   ambientEnabled: boolean;
   ambientVolume: number;
   ambientTrackId: string;
+  speedRamp: boolean;
   installDismissed: boolean;
-  autoQuality: boolean;
 }
 
 const KEY = 'tasbeeh.settings.v1';
@@ -26,8 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientEnabled: false,
   ambientVolume: 0.3,
   ambientTrackId: DEFAULT_AMBIENT_TRACK,
+  speedRamp: true,
   installDismissed: false,
-  autoQuality: true,
 };
 
 export function loadSettings(): Settings {

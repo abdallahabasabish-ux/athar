@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173/athar';
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173';
 const PORT = 9333;
 const OUT = 'screenshots';
 mkdirSync(OUT, { recursive: true });

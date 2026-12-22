@@ -1,9 +1,8 @@
 /* Hand-written service worker: precache the whole build, then serve from cache. */
-const BASE = '__BASE__';
 const PRECACHE = __PRECACHE_MANIFEST__;
 const VERSION = '__BUILD_VERSION__';
-const CACHE = `athar-${VERSION}`;
-const INDEX = new URL('index.html', self.registration.scope).href;
+const BASE = '/athar/';
+const CACHE = `tasbeeh-${VERSION}`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -28,17 +27,18 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.startsWith(BASE)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(INDEX, copy));
+          caches.open(CACHE).then((cache) => cache.put(BASE + 'index.html', copy));
           return response;
         })
-        .catch(() => caches.match(INDEX)),
+        .catch(() =>
+          caches.match(BASE + 'index.html').then((cached) => cached || caches.match(BASE)),
+        ),
     );
     return;
   }

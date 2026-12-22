@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Icon from './Icon';
 import { useSettings } from './SettingsProvider';
 import { useStandalone } from './hooks';
-import { asset } from '../lib/base';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -48,7 +47,7 @@ export default function InstallBanner() {
 
   return (
     <div className="install-banner" role="dialog" aria-label="تثبيت التطبيق">
-      <img className="install-icon" src={asset('/icons/icon-192.png')} alt="" />
+      <img className="install-icon" src={import.meta.env.BASE_URL + "icons/icon-192.png"} alt="" />
       <div className="install-text">
         <b>ثبّت أثر على جهازك</b>
         {isIos && !promptEvent ? 'من زر المشاركة ← إضافة إلى الشاشة الرئيسية.' : 'يفتح بدون متصفح ويعمل بدون إنترنت.'}

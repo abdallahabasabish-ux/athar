@@ -9,7 +9,6 @@ import { clearSettings } from '../storage/settings';
 import Icon from '../ui/Icon';
 import Modal from '../ui/Modal';
 import { useSettings } from '../ui/SettingsProvider';
-import { quality, TIER_LABELS } from '../three/quality';
 import { useOnline, useStandalone } from '../ui/hooks';
 import { Row, Segmented, Slider, Switch } from '../ui/Controls';
 
@@ -17,7 +16,6 @@ export default function Settings() {
   const { settings, update, resetSettings } = useSettings();
   const { active } = useTasbeeh();
   const audio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
-  const tier = useSyncExternalStore(quality.subscribe, quality.get, quality.get);
   const online = useOnline();
   const standalone = useStandalone();
   const [confirmReset, setConfirmReset] = useState(false);
@@ -39,7 +37,7 @@ export default function Settings() {
 
   const replay = () => {
     audioEngine.unlock();
-    audioEngine.playDhikr(active, settings.voiceSetId);
+    void audioEngine.playDhikr(active, 1, settings.voiceSetId);
   };
 
   const resetEverything = async () => {
@@ -95,16 +93,6 @@ export default function Settings() {
               <Icon name="play" size={15} /> سماع {dhikr.text}
             </button>
           </div>
-          {!audio.volumeSupported ? (
-            <div className="note" style={{ padding: 0, borderTop: 'none' }}>
-              <b>ملاحظة:</b> على iPhone مستوى الصوت بيتحكم فيه زرار الجهاز، ومستوى التطبيق مش بيتأثر.
-            </div>
-          ) : null}
-          {audio.lastError ? (
-            <div className="note" style={{ padding: 0, borderTop: 'none' }}>
-              <b>آخر خطأ تشغيل:</b> {audio.lastError}
-            </div>
-          ) : null}
           {audio.missing.length > 0 ? (
             <div className="note" style={{ padding: 0, borderTop: 'none' }}>
               <b>تنبيه:</b> {audio.missing.length} من الأذكار ملفها غير موجود على الجهاز — العدّ والاهتزاز
@@ -127,18 +115,13 @@ export default function Settings() {
           </button>
         </Row>
         <Row
-          label="جودة تلقائية"
-          description={`تقيس سرعة الرسم أول ثانية وتنزل بمستوى واحد لو الجهاز بطيء. المستوى الحالي: ${TIER_LABELS[tier]} (${tier}).${
-            probe ? ` · نتيجة اختبار الصوت: ${probe.ok}/${probe.total}` : ''
-          }`}
+          label="تسريع الذكر مع كل ضغطة"
+          description="السرعة تتبع إيقاع ضغطك: الضغط البطيء 1.0×، والسريع يوصل 1.5× ثم يرجع طبيعي بعد التوقف"
         >
           <Switch
-            checked={settings.autoQuality}
-            onChange={(value) => {
-              update({ autoQuality: value });
-              quality.reset();
-            }}
-            label="جودة تلقائية"
+            checked={settings.speedRamp}
+            onChange={(value) => update({ speedRamp: value })}
+            label="تسريع الذكر مع كل ضغطة"
           />
         </Row>
       </section>
