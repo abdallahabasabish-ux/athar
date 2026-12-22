@@ -1,5 +1,5 @@
 import type { DhikrId } from '../data/dhikr';
-import { ambientTrackById, voiceSetById } from './manifest';
+import { ambientTrackById, voiceSetById, type AudioSource } from './manifest';
 
 type Listener = () => void;
 
@@ -38,13 +38,14 @@ class AudioEngine {
   private ambientGain: GainNode | null = null;
 
   private buffers = new Map<string, AudioBuffer | null>();
+  private canPlay = new Map<string, boolean>();
   private pending = new Map<string, Promise<AudioBuffer | null>>();
 
   private voiceVolume = 0.9;
   private ambientVolume = 0.3;
   private muted = false;
   private ambientEnabled = false;
-  private ambientSrc: string | null = null;
+  private ambientSources: AudioSource[] = [];
   private ambientWanted = false;
 
   private listeners = new Set<Listener>();
@@ -139,30 +140,59 @@ class AudioEngine {
     }
   }
 
-  private async buffer(src: string): Promise<AudioBuffer | null> {
-    if (this.buffers.has(src)) return this.buffers.get(src) ?? null;
-    const existing = this.pending.get(src);
+  /**
+   * Orders a track's files by what this browser says it can play, keeping the
+   * manifest's preference (AAC first) inside each group. Safari reports no
+   * support for Ogg/Opus, so this also keeps it off the fallback entirely.
+   */
+  private orderSources(sources: AudioSource[]): AudioSource[] {
+    if (this.canPlay.size === 0 && typeof document !== 'undefined') {
+      const probe = document.createElement('audio');
+      this.canPlay.set('aac', probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') !== '');
+      this.canPlay.set('opus', probe.canPlayType('audio/ogg; codecs="opus"') !== '');
+    }
+    const supported = sources.filter((source) => this.canPlay.get(source.format) !== false);
+    const unsupported = sources.filter((source) => this.canPlay.get(source.format) === false);
+    return [...supported, ...unsupported];
+  }
+
+  /**
+   * Resolves the first source that the browser can actually fetch and decode.
+   * Sources arrive in preference order (AAC first, Ogg as fallback), so a
+   * missing or unsupported file degrades to the next one instead of silence.
+   */
+  private async buffer(sources: AudioSource[]): Promise<AudioBuffer | null> {
+    if (sources.length === 0) return null;
+    const ordered = this.orderSources(sources);
+    const key = ordered.map((source) => source.src).join('|');
+    if (this.buffers.has(key)) return this.buffers.get(key) ?? null;
+    const existing = this.pending.get(key);
     if (existing) return existing;
 
     const task = (async () => {
       const ctx = this.ctx;
       if (!ctx) return null;
-      try {
-        const res = await fetch(src);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(data);
-        this.buffers.set(src, decoded);
-        return decoded;
-      } catch {
-        this.buffers.set(src, null);
-        return null;
-      } finally {
-        this.pending.delete(src);
+      for (const source of ordered) {
+        try {
+          const res = await fetch(source.src);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(data);
+          this.buffers.set(key, decoded);
+          return decoded;
+        } catch {
+          /* try the next format */
+        }
       }
+      this.buffers.set(key, null);
+      return null;
     })();
-    this.pending.set(src, task);
-    return task;
+    this.pending.set(key, task);
+    try {
+      return await task;
+    } finally {
+      this.pending.delete(key);
+    }
   }
 
   /** Plays one dhikr phrase, replacing whatever is playing. */
@@ -175,7 +205,7 @@ class AudioEngine {
     }
     this.unlock();
     if (!this.ctx) return false;
-    const decoded = await this.buffer(track.src);
+    const decoded = await this.buffer(track.sources);
     if (!decoded || !this.voiceBus || !this.ctx) {
       this.markMissing(dhikrId);
       return false;
@@ -203,6 +233,18 @@ class AudioEngine {
     this.duckUnderVoice();
     this.clearMissing(dhikrId);
     return true;
+  }
+
+  /** Warms the buffers on the first gesture so the first tap is not late. */
+  preload(voiceSetId: string, ambientTrackId: string): void {
+    this.unlock();
+    if (!this.ctx) return;
+    const set = voiceSetById(voiceSetId);
+    for (const track of Object.values(set.tracks)) {
+      if (track) void this.buffer(track.sources);
+    }
+    const ambient = ambientTrackById(ambientTrackId);
+    if (ambient.sources.length > 0) void this.buffer(ambient.sources);
   }
 
   stopVoice(fade = 0.05): void {
@@ -239,8 +281,8 @@ class AudioEngine {
   setAmbient(enabled: boolean, trackId: string): void {
     this.ambientEnabled = enabled;
     const track = ambientTrackById(trackId);
-    this.ambientSrc = track.src;
-    if (!track.src) {
+    this.ambientSources = track.sources;
+    if (track.sources.length === 0) {
       this.emit({ ambientAvailable: false, ambientPlaying: false });
       this.stopAmbient();
       return;
@@ -251,12 +293,11 @@ class AudioEngine {
   }
 
   private async startAmbient(): Promise<void> {
-    const src = this.ambientSrc;
-    if (!src || !this.ambientEnabled) return;
+    if (this.ambientSources.length === 0 || !this.ambientEnabled) return;
     this.unlock();
     if (!this.ctx) return;
     if (this.ambientSource) return;
-    const decoded = await this.buffer(src);
+    const decoded = await this.buffer(this.ambientSources);
     if (!decoded || !this.ctx || !this.ambientBus || !this.ambientWanted) {
       this.emit({ ambientAvailable: false, ambientPlaying: false });
       return;

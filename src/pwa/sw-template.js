@@ -1,6 +1,7 @@
 /* Hand-written service worker: precache the whole build, then serve from cache. */
 const PRECACHE = __PRECACHE_MANIFEST__;
 const VERSION = '__BUILD_VERSION__';
+const BASE = '/athar/';
 const CACHE = `tasbeeh-${VERSION}`;
 
 self.addEventListener('install', (event) => {
@@ -32,11 +33,11 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+          caches.open(CACHE).then((cache) => cache.put(BASE + 'index.html', copy));
           return response;
         })
         .catch(() =>
-          caches.match('/index.html').then((cached) => cached || caches.match('/')),
+          caches.match(BASE + 'index.html').then((cached) => cached || caches.match(BASE)),
         ),
     );
     return;

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { audioEngine } from './audio/engine';
 import { SessionProvider } from './counter/SessionProvider';
 import DhikrSelect from './pages/DhikrSelect';
@@ -11,12 +11,19 @@ import Layout from './ui/Layout';
 import Splash from './ui/Splash';
 import { SettingsProvider } from './ui/SettingsProvider';
 import { useRoute } from './ui/hooks';
+import { useSettings } from './ui/SettingsProvider';
 
 function Shell() {
   const { route, go } = useRoute();
+  const { settings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   useEffect(() => {
-    const unlock = () => audioEngine.unlock();
+    const unlock = () => {
+      audioEngine.unlock();
+      audioEngine.preload(settingsRef.current.voiceSetId, settingsRef.current.ambientTrackId);
+    };
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
     return () => {

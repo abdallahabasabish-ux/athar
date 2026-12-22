@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { AMBIENT_TRACKS, VOICE_SETS, ambientTrackById } from '../audio/manifest';
 import { audioEngine } from '../audio/engine';
+import { probeAudio, type ProbeResult } from '../audio/probe';
 import { useTasbeeh } from '../counter/SessionProvider';
 import { dhikrById } from '../data/dhikr';
 import { wipeStats } from '../storage/statsRepo';
@@ -18,10 +19,21 @@ export default function Settings() {
   const online = useOnline();
   const standalone = useStandalone();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  const [probing, setProbing] = useState(false);
 
   const voice = VOICE_SETS.find((v) => v.id === settings.voiceSetId) ?? VOICE_SETS[0];
   const ambient = ambientTrackById(settings.ambientTrackId);
   const dhikr = dhikrById(active);
+
+  const runProbe = async () => {
+    setProbing(true);
+    try {
+      setProbe(await probeAudio());
+    } finally {
+      setProbing(false);
+    }
+  };
 
   const replay = () => {
     audioEngine.unlock();
@@ -89,6 +101,20 @@ export default function Settings() {
           ) : null}
         </Row>
         <Row
+          label="اختبار الصوت على هذا الجهاز"
+          description={
+            probe
+              ? probe.ok === probe.total
+                ? `كل الملفات تعمل (${probe.ok}/${probe.total}) · الصيغة: ${[...new Set(probe.formats)].join(' + ')} · AAC: ${probe.supported.aac ? 'مدعوم' : 'غير مدعوم'} · Ogg: ${probe.supported.opus ? 'مدعوم' : 'غير مدعوم'}`
+                : `فشل ${probe.failed.length} من ${probe.total}: ${probe.failed.join(', ')} · AAC: ${probe.supported.aac ? 'مدعوم' : 'غير مدعوم'}`
+              : 'يفكّ ترميز الملفات الخمسة والخلفية داخل هذا المتصفح ويقول لك أي ملف لا يعمل.'
+          }
+        >
+          <button className="icon-btn" onClick={() => void runProbe()} disabled={probing}>
+            <Icon name="play" size={15} /> {probing ? 'جارٍ الاختبار…' : 'اختبر'}
+          </button>
+        </Row>
+        <Row
           label="تسريع الذكر مع كل ضغطة"
           description="السرعة تتبع إيقاع ضغطك: الضغط البطيء 1.0×، والسريع يوصل 1.5× ثم يرجع طبيعي بعد التوقف"
         >
@@ -128,7 +154,7 @@ export default function Settings() {
             aria-label="اختيار مقطع الخلفية"
           >
             {AMBIENT_TRACKS.map((track) => (
-              <option key={track.id} value={track.id} disabled={!track.src}>
+              <option key={track.id} value={track.id} disabled={track.sources.length === 0}>
                 {track.label}
               </option>
             ))}

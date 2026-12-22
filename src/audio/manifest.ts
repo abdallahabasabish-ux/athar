@@ -12,10 +12,26 @@ import type { DhikrId } from '../data/dhikr';
 
 export type Provenance = 'synthesised' | 'human';
 
-export interface VoiceTrack {
+export type AudioFormat = 'aac' | 'opus';
+
+/**
+ * One playable file. Sources are listed in preference order: AAC/M4A first
+ * because it plays in every browser including iOS Safari, Ogg/Opus only as a
+ * fallback if the AAC file is missing. Nothing plays that is not listed here.
+ */
+export interface AudioSource {
   src: string;
+  type: 'audio/mp4' | 'audio/ogg';
+  format: AudioFormat;
+}
+
+export interface VoiceTrack {
+  sources: AudioSource[];
   seconds: number;
 }
+
+const aac = (src: string): AudioSource => ({ src, type: 'audio/mp4', format: 'aac' });
+const opus = (src: string): AudioSource => ({ src, type: 'audio/ogg', format: 'opus' });
 
 export interface VoiceSet {
   id: string;
@@ -37,11 +53,41 @@ export const VOICE_SETS: VoiceSet[] = [
     licence: 'مُولَّد داخليًا لهذا التطبيق — لا حقوق طرف ثالث',
     source: 'Instinct voice / Gemini TTS (Algieba)',
     tracks: {
-      subhanallah: { src: BASE + 'audio/voices/default/subhanallah.ogg', seconds: 2.49 },
-      alhamdulillah: { src: BASE + 'audio/voices/default/alhamdulillah.ogg', seconds: 2.35 },
-      lailahaillallah: { src: BASE + 'audio/voices/default/lailahaillallah.ogg', seconds: 3.35 },
-      allahuakbar: { src: BASE + 'audio/voices/default/allahuakbar.ogg', seconds: 2.45 },
-      astaghfirullah: { src: BASE + 'audio/voices/default/astaghfirullah.ogg', seconds: 2.25 },
+      subhanallah: {
+        sources: [
+          aac(BASE + 'audio/voices/default/subhanallah.m4a'),
+          opus(BASE + 'audio/voices/default/subhanallah.ogg'),
+        ],
+        seconds: 2.48,
+      },
+      alhamdulillah: {
+        sources: [
+          aac(BASE + 'audio/voices/default/alhamdulillah.m4a'),
+          opus(BASE + 'audio/voices/default/alhamdulillah.ogg'),
+        ],
+        seconds: 2.34,
+      },
+      lailahaillallah: {
+        sources: [
+          aac(BASE + 'audio/voices/default/lailahaillallah.m4a'),
+          opus(BASE + 'audio/voices/default/lailahaillallah.ogg'),
+        ],
+        seconds: 3.35,
+      },
+      allahuakbar: {
+        sources: [
+          aac(BASE + 'audio/voices/default/allahuakbar.m4a'),
+          opus(BASE + 'audio/voices/default/allahuakbar.ogg'),
+        ],
+        seconds: 2.44,
+      },
+      astaghfirullah: {
+        sources: [
+          aac(BASE + 'audio/voices/default/astaghfirullah.m4a'),
+          opus(BASE + 'audio/voices/default/astaghfirullah.ogg'),
+        ],
+        seconds: 2.25,
+      },
     },
   },
   {
@@ -61,7 +107,8 @@ export interface AmbientTrack {
   id: string;
   label: string;
   kind: AmbientKind;
-  src: string | null;
+  /** Empty means the track is declared but has no file yet. */
+  sources: AudioSource[];
   licence: string;
   source: string;
   note: string;
@@ -72,7 +119,10 @@ export const AMBIENT_TRACKS: AmbientTrack[] = [
     id: 'calm-pad',
     label: 'خلفية هادئة',
     kind: 'generated',
-    src: BASE + 'audio/ambient/calm-pad.ogg',
+    sources: [
+      aac(BASE + 'audio/ambient/calm-pad.m4a'),
+      opus(BASE + 'audio/ambient/calm-pad.ogg'),
+    ],
     licence: 'عمل أصلي أُنشئ لهذا التطبيق (توليف رقمي) — لا حقوق طرف ثالث',
     source: 'tools/generate-ambient.py داخل المستودع',
     note: 'بِد هادئ بدون إيقاع ولا آلات، منخفض تحت صوت الذكر.',
@@ -81,7 +131,7 @@ export const AMBIENT_TRACKS: AmbientTrack[] = [
     id: 'nasheed',
     label: 'نشيد (لم يُضف بعد)',
     kind: 'nasheed',
-    src: null,
+    sources: [],
     licence: '—',
     source: '—',
     note: 'ضع ملف النشيد في public/audio/ambient/nasheed.ogg وسجّل المصدر والترخيص في manifest.ts قبل تشغيله.',
